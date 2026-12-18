@@ -1,0 +1,63 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@layer base {
+  :root {
+    --font-display: "Outfit", system-ui, -apple-system, sans-serif;
+    --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+    --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  }
+
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+
+  .font-mono {
+    font-family: var(--font-mono);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* Sky-blue neon glow & frosted readability over the Matrix Cloud Platform */
+.dark .bg-slate-900 {
+  background-color: rgba(2, 10, 28, 0.84);
+  backdrop-filter: blur(12px);
+}
+
+.dark .border-slate-800 {
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.dark .bg-blue-600 {
+  background-color: #0ea5e9;
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.38);
+}
+
+.dark .bg-blue-600:hover {
+  background-color: #38bdf8;
+}
+
+.dark .text-blue-400 {
+  color: #38bdf8;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

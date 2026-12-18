@@ -1,0 +1,6 @@
+{
+  "name": "Sistemobile",
+  "description": "Navegador rápido y seguro para Android con Búsqueda Google, Google Go, Modo IA, Google Lens, Traductor en más de 130 idiomas y Protección Mejorada.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

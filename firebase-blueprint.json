@@ -1,0 +1,168 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Perfil privado mínimo del usuario autenticado con Google en Sistemobile.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "UserApp": {
+      "title": "UserApp",
+      "description": "Aplicación web creada y autoguardada en el Studio de Sistemobile por cuenta de usuario.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "files": {
+          "type": "object",
+          "description": "Mapa de ruta de archivo a contenido fuente"
+        },
+        "githubRepo": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "githubUrl": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "name", "description", "files", "createdAt", "updatedAt"]
+    },
+    "NotificationSettings": {
+      "title": "NotificationSettings",
+      "description": "Suscripción push basada en Firebase Messaging y canal msncorreodigital por usuario.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "channel": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "supportEmail": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "subscribed": {
+          "type": "boolean"
+        },
+        "topics": {
+          "type": "array",
+          "description": "Temas suscritos (seguridad, actualizaciones nube, soporte IA, bandeja msncorreodigital)"
+        },
+        "pushPermission": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "fcmToken": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "channel", "email", "supportEmail", "subscribed", "topics", "pushPermission", "updatedAt"]
+    },
+    "InboxMessage": {
+      "title": "InboxMessage",
+      "description": "Alertas de seguridad, actualizaciones de apps en la nube y soporte técnico IA de msncorreodigital.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sender": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["security", "cloud_update", "support_ai", "ecosystem"]
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "read": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "sender", "category", "subject", "body", "read", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Documento raíz del usuario propietario en Sistemobile."
+    },
+    "/users/{userId}/apps/{appId}": {
+      "schema": { "$ref": "#/entities/UserApp" },
+      "description": "Aplicaciones autoguardadas aisladas por cuenta de Google."
+    },
+    "/users/{userId}/notificationSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/NotificationSettings" },
+      "description": "Configuración de suscripción push Messaging y canal msncorreodigital."
+    },
+    "/users/{userId}/inboxMessages/{messageId}": {
+      "schema": { "$ref": "#/entities/InboxMessage" },
+      "description": "Mensajes de soporte IA, alertas de seguridad y avisos de sincronización en la nube."
+    }
+  }
+}

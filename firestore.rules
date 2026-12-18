@@ -1,0 +1,172 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId && request.auth.token.email_verified == true;
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'updatedAt'])
+        && data.uid is string
+        && data.uid == userId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserApp(data, userId) {
+      return data.keys().hasAll(['ownerId', 'name', 'description', 'files', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'name', 'description', 'files', 'githubRepo', 'githubUrl', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.description is string
+        && data.description.size() <= 400
+        && data.files is map
+        && data.files.size() >= 1
+        && data.files.size() <= 20
+        && (!('githubRepo' in data) || (data.githubRepo is string && data.githubRepo.size() <= 200))
+        && (!('githubUrl' in data) || (data.githubUrl is string && data.githubUrl.size() <= 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotificationSettings(data, userId) {
+      return data.keys().hasAll(['ownerId', 'channel', 'email', 'supportEmail', 'subscribed', 'topics', 'pushPermission', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'channel', 'email', 'supportEmail', 'subscribed', 'topics', 'pushPermission', 'fcmToken', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.channel is string
+        && data.channel.size() >= 1
+        && data.channel.size() <= 40
+        && data.email is string
+        && data.email.size() >= 3
+        && data.email.size() <= 160
+        && data.supportEmail is string
+        && data.supportEmail.size() >= 3
+        && data.supportEmail.size() <= 160
+        && data.subscribed is bool
+        && data.topics is list
+        && data.topics.size() <= 6
+        && (data.topics.size() == 0 || (data.topics[0] is string && data.topics[0].size() <= 60))
+        && data.pushPermission is string
+        && data.pushPermission.size() >= 1
+        && data.pushPermission.size() <= 24
+        && (!('fcmToken' in data) || (data.fcmToken is string && data.fcmToken.size() <= 512))
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInboxMessage(data, userId) {
+      return data.keys().hasAll(['ownerId', 'sender', 'category', 'subject', 'body', 'read', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'sender', 'category', 'subject', 'body', 'read', 'createdAt', 'updatedAt'])
+        && data.ownerId is string
+        && data.ownerId == userId
+        && data.sender is string
+        && data.sender.size() >= 1
+        && data.sender.size() <= 160
+        && data.category is string
+        && data.category in ['security', 'cloud_update', 'support_ai', 'ecosystem']
+        && data.subject is string
+        && data.subject.size() >= 1
+        && data.subject.size() <= 140
+        && data.body is string
+        && data.body.size() >= 1
+        && data.body.size() <= 2000
+        && data.read is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+      allow delete: if false;
+
+      match /apps/{appId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(appId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(appId)
+          && isValidUserApp(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(appId)
+          && isValidUserApp(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'description', 'files', 'githubRepo', 'githubUrl', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(appId);
+      }
+
+      match /notificationSettings/{settingId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(settingId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(settingId)
+          && isValidNotificationSettings(incoming(), userId)
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(settingId)
+          && isValidNotificationSettings(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['channel', 'email', 'supportEmail', 'subscribed', 'topics', 'pushPermission', 'fcmToken', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(settingId);
+      }
+
+      match /inboxMessages/{messageId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(messageId);
+        allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+        allow create: if isVerifiedOwner(userId)
+          && isValidId(messageId)
+          && isValidInboxMessage(incoming(), userId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedOwner(userId)
+          && isValidId(messageId)
+          && isValidInboxMessage(incoming(), userId)
+          && incoming().ownerId == existing().ownerId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['read', 'updatedAt']);
+        allow delete: if isVerifiedOwner(userId) && isValidId(messageId);
+      }
+    }
+  }
+}
