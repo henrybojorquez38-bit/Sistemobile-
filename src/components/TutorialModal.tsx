@@ -49,13 +49,13 @@ const TUTORIAL_STEPS = [
   {
     id: "sync",
     kicker: "Paso 04 · Sincronización y Seguridad",
-    title: "Tus pestañas, contraseñas y pagos siempre protegidos",
+    title: "Tus pestañas y navegación siempre protegidas",
     description:
-      "Organiza grupos de pestañas sincronizados entre tu teléfono, tablet y computadora. Navega con Protección Mejorada, verificación proactiva de seguridad, administrador de contraseñas y autocompletado.",
+      "Organiza grupos de pestañas sincronizados entre tu teléfono, tablet y computadora. Navega con Protección Mejorada, verificación de enlaces y acceso directo al Administrador oficial de Google.",
     highlights: [
       "Grupos de pestañas y dispositivos sincronizados en la nube",
-      "Detección de contraseñas débiles y escáner de enlaces",
-      "Autocompletado seguro de direcciones y tarjetas",
+      "Escáner de enlaces y Protección Mejorada en tiempo real",
+      "Sin contraseñas, direcciones ni tarjetas guardadas en la app",
     ],
     icon: ShieldCheck,
   },

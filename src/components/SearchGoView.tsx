@@ -700,7 +700,7 @@ export function SearchGoView({
             <span className="text-sm font-semibold text-slate-900 dark:text-white">Cifrado de extremo a extremo</span>
           </div>
           <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-            Protege tus contraseñas, favoritos y pestañas sincronizadas entre teléfono, tablet y computadora.
+            Protege tus favoritos, enlaces verificados y pestañas sincronizadas entre teléfono, tablet y computadora.
           </p>
         </div>
 

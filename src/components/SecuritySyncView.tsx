@@ -1,71 +1,30 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import {
   AlertTriangle,
-  Check,
   CheckCircle2,
-  Copy,
   CreditCard,
-  Eye,
-  EyeOff,
-  KeyRound,
+  ExternalLink,
   Laptop,
   Loader2,
-  Lock,
   MapPin,
-  Plus,
   RefreshCw,
-  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Tablet,
-  Trash2,
 } from "lucide-react";
-import {
-  AutofillAddress,
-  AutofillCard,
-  BrowserTab,
-  SavedPassword,
-  TabGroup,
-} from "../types";
+import { BrowserTab, TabGroup } from "../types";
 
 interface SecuritySyncViewProps {
   enhancedProtection: boolean;
   onToggleEnhancedProtection: (next: boolean) => void;
-  passwords: SavedPassword[];
-  onAddPassword: (entry: Omit<SavedPassword, "id" | "updatedAt">) => void;
-  onDeletePassword: (id: string) => void;
-  addresses: AutofillAddress[];
-  cards: AutofillCard[];
-  onAddAddress: (addr: Omit<AutofillAddress, "id">) => void;
   tabs: BrowserTab[];
   groups: TabGroup[];
   onOpenTabsDrawer: () => void;
 }
 
-function generateStrongPassword(length = 16): string {
-  const charset = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789!@#$%&*?";
-  const array = new Uint32Array(length);
-  crypto.getRandomValues(array);
-  return Array.from(array, (n) => charset[n % charset.length]).join("");
-}
-
-function isWeakPassword(pw: string): boolean {
-  if (pw.length < 10) return true;
-  if (/^(123456|password|qwerty|admin|abc123)$/i.test(pw)) return true;
-  const hasNum = /\d/.test(pw);
-  const hasUpper = /[A-Z]/.test(pw);
-  return !(hasNum && hasUpper);
-}
-
 export function SecuritySyncView({
   enhancedProtection,
   onToggleEnhancedProtection,
-  passwords,
-  onAddPassword,
-  onDeletePassword,
-  addresses,
-  cards,
-  onAddAddress,
   tabs,
   groups,
   onOpenTabsDrawer,
@@ -81,30 +40,8 @@ export function SecuritySyncView({
   } | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
 
-  // Password manager state
-  const [revealedIds, setRevealedIds] = useState<Record<string, boolean>>({});
-  const [copiedId, setCopiedId] = useState<string | null>(null);
-  const [newSite, setNewSite] = useState("");
-  const [newUser, setNewUser] = useState("");
-  const [newPass, setNewPass] = useState("");
-
-  // Autofill demo form state
-  const [demoName, setDemoName] = useState("");
-  const [demoStreet, setDemoStreet] = useState("");
-  const [demoCity, setDemoCity] = useState("");
-  const [demoCard, setDemoCard] = useState("");
-  const [newAddrLabel, setNewAddrLabel] = useState("");
-  const [newAddrStreet, setNewAddrStreet] = useState("");
-  const [newAddrCity, setNewAddrCity] = useState("");
-
   // Security checkup summary
   const [checkupRanAt, setCheckupRanAt] = useState<string>("Hoy, 06:08");
-
-  const weakPasswords = useMemo(() => {
-    const counts = new Map<string, number>();
-    passwords.forEach((p) => counts.set(p.password, (counts.get(p.password) || 0) + 1));
-    return passwords.filter((p) => isWeakPassword(p.password) || (counts.get(p.password) || 0) > 1);
-  }, [passwords]);
 
   const handleScanUrl = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -124,29 +61,6 @@ export function SecuritySyncView({
       setScanError(err instanceof Error ? err.message : "Error de verificación.");
     } finally {
       setScanLoading(false);
-    }
-  };
-
-  const handleCopyPassword = async (id: string, value: string) => {
-    try {
-      await navigator.clipboard.writeText(value);
-      setCopiedId(id);
-      window.setTimeout(() => setCopiedId(null), 1600);
-    } catch {
-      setCopiedId(null);
-    }
-  };
-
-  const handleAutofillDemo = () => {
-    const addr = addresses[0];
-    const card = cards[0];
-    if (addr) {
-      setDemoName(addr.fullName);
-      setDemoStreet(addr.street);
-      setDemoCity(addr.cityPostal);
-    }
-    if (card) {
-      setDemoCard(`${card.brand} •••• ${card.last4} (${card.expiry})`);
     }
   };
 
@@ -268,21 +182,13 @@ export function SecuritySyncView({
               </div>
 
               <div className="py-3 flex items-start gap-3">
-                {weakPasswords.length > 0 ? (
-                  <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                ) : (
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                )}
+                <ShieldCheck className="w-4 h-4 text-blue-600 dark:text-sky-400 shrink-0 mt-0.5" />
                 <div>
-                  <p className="text-sm font-semibold text-slate-900 dark:text-white tabular-nums">
-                    {weakPasswords.length > 0
-                      ? `${weakPasswords.length} contraseña(s) en riesgo detectadas`
-                      : "Todas tus contraseñas son seguras"}
+                  <p className="text-sm font-semibold text-slate-900 dark:text-white">
+                    Sin contraseñas almacenadas en la app
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    {weakPasswords.length > 0
-                      ? "Reemplaza claves cortas o simples en el Administrador abajo"
-                      : "Sin claves repetidas ni comprometidas"}
+                    Las credenciales se gestionan fuera de Sistemobile, en tu bóveda segura.
                   </p>
                 </div>
               </div>
@@ -298,7 +204,7 @@ export function SecuritySyncView({
                     {enhancedProtection ? "Navegación Segura Mejorada activa" : "Navegación en modo estándar"}
                   </p>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Cifrado en la nube activo para tus datos sincronizados
+                    Protección activa para enlaces y navegación sincronizada
                   </p>
                 </div>
               </div>
@@ -307,132 +213,23 @@ export function SecuritySyncView({
         </section>
       </div>
 
-      {/* Google Password Manager */}
-      <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <h2 className="text-xl font-bold text-slate-900 dark:text-white flex items-center gap-2">
-              <KeyRound className="w-5 h-5 text-blue-600 dark:text-blue-400" />
-              Administrador de contraseñas de Google
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-              {passwords.length} credenciales guardadas con cifrado local · Generador criptográfico integrado
-            </p>
-          </div>
-        </div>
-
-        {/* Add / Generate Password Form */}
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!newSite.trim() || !newUser.trim() || !newPass.trim()) return;
-            onAddPassword({ site: newSite.trim(), username: newUser.trim(), password: newPass.trim() });
-            setNewSite("");
-            setNewUser("");
-            setNewPass("");
-          }}
-          className="grid grid-cols-1 md:grid-cols-12 gap-2.5 p-4 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800"
+      {/* Honest external note replacing any local password manager */}
+      <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <p className="text-sm text-slate-700 dark:text-slate-200 leading-relaxed max-w-3xl">
+          Tus contraseñas no se muestran ni se guardan en Sistemobile. Gestiónalas únicamente en el Administrador de contraseñas oficial de Google o en tu bóveda segura.
+        </p>
+        <a
+          href="https://passwords.google.com"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors inline-flex items-center justify-center gap-2 whitespace-nowrap shrink-0"
         >
-          <input
-            type="text"
-            value={newSite}
-            onChange={(e) => setNewSite(e.target.value)}
-            placeholder="Sitio web (ej. tienda.es)"
-            className="md:col-span-3 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-          />
-          <input
-            type="text"
-            value={newUser}
-            onChange={(e) => setNewUser(e.target.value)}
-            placeholder="Usuario o correo"
-            className="md:col-span-3 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs text-slate-900 dark:text-white"
-          />
-          <div className="md:col-span-4 flex gap-1.5">
-            <input
-              type="text"
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-              placeholder="Contraseña"
-              className="flex-1 min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white"
-            />
-            <button
-              type="button"
-              onClick={() => setNewPass(generateStrongPassword(16))}
-              className="min-h-[44px] px-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-xs font-semibold text-blue-600 dark:text-blue-400 hover:bg-slate-100 dark:hover:bg-slate-700 whitespace-nowrap shrink-0"
-            >
-              Generar segura
-            </button>
-          </div>
-          <button
-            type="submit"
-            className="md:col-span-2 min-h-[44px] px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors flex items-center justify-center gap-1.5"
-          >
-            <Plus className="w-4 h-4" />
-            Guardar
-          </button>
-        </form>
-
-        {/* Password List */}
-        <div className="divide-y divide-slate-100 dark:divide-slate-800">
-          {passwords.map((item) => {
-            const weak = isWeakPassword(item.password);
-            const revealed = Boolean(revealedIds[item.id]);
-            return (
-              <div
-                key={item.id}
-                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-              >
-                <div className="space-y-0.5 min-w-0">
-                  <div className="flex items-center gap-2">
-                    <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" />
-                    <p className="text-sm font-semibold text-slate-900 dark:text-white truncate">{item.site}</p>
-                    {weak && (
-                      <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
-                        · Contraseña débil
-                      </span>
-                    )}
-                  </div>
-                  <p className="text-xs text-slate-500 dark:text-slate-400 truncate">
-                    {item.username} · {item.updatedAt}
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2 shrink-0">
-                  <span className="text-xs font-mono text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 px-3 py-2 rounded-lg">
-                    {revealed ? item.password : "••••••••••••"}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setRevealedIds((p) => ({ ...p, [item.id]: !p[item.id] }))}
-                    aria-label={revealed ? "Ocultar contraseña" : "Mostrar contraseña"}
-                    className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    {revealed ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => void handleCopyPassword(item.id, item.password)}
-                    aria-label="Copiar contraseña"
-                    className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    {copiedId === item.id ? <Check className="w-4 h-4 text-emerald-600" /> : <Copy className="w-4 h-4" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => onDeletePassword(item.id)}
-                    aria-label="Eliminar credencial"
-                    className="min-h-[44px] min-w-[44px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:hover:bg-slate-800"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
+          <span>Abrir passwords.google.com</span>
+          <ExternalLink className="w-4 h-4" />
+        </a>
       </section>
 
-      {/* Bottom Row: Synced Devices & Tab Groups + Autofill */}
+      {/* Bottom Row: Synced Devices & Tab Groups + Empty DEMO Autofill Notice */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Synced Devices & Tab Groups */}
         <section className="lg:col-span-5 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
@@ -460,7 +257,7 @@ export function SecuritySyncView({
                 <Smartphone className="w-4 h-4 text-blue-600" />
                 <div>
                   <p className="text-sm font-semibold text-slate-900 dark:text-white">Pixel 9 · Este teléfono</p>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">Favoritos, pestañas y contraseñas</p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">Favoritos y pestañas sincronizadas</p>
                 </div>
               </div>
               <span className="text-xs font-medium text-emerald-700 dark:text-emerald-400">Sincronizado</span>
@@ -490,116 +287,36 @@ export function SecuritySyncView({
           </div>
         </section>
 
-        {/* Autofill Addresses & Cards + Interactive Demo */}
+        {/* Empty Autofill Zones labeled clearly as Demo — sin datos */}
         <section className="lg:col-span-7 rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                Autocompletar pagos y direcciones
-              </h2>
-              <p className="text-xs text-slate-500 dark:text-slate-400 tabular-nums">
-                {addresses.length} dirección(es) · {cards.length} método(s) guardado(s)
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleAutofillDemo}
-              className="min-h-[44px] px-4 py-2 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs font-semibold hover:opacity-90 transition-opacity whitespace-nowrap shrink-0"
-            >
-              Probar Autocompletar
-            </button>
+          <div>
+            <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+              Autocompletado de direcciones y pagos
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Demo — sin datos
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-2">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                <MapPin className="w-4 h-4 text-blue-600" />
+                <MapPin className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                 Direcciones guardadas
               </div>
-              {addresses.map((a) => (
-                <div key={a.id} className="text-xs text-slate-600 dark:text-slate-300 space-y-0.5 pt-1">
-                  <p className="font-semibold text-slate-900 dark:text-white">
-                    {a.label} · {a.fullName}
-                  </p>
-                  <p>{a.street}</p>
-                  <p>{a.cityPostal}</p>
-                </div>
-              ))}
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!newAddrLabel.trim() || !newAddrStreet.trim()) return;
-                  onAddAddress({
-                    label: newAddrLabel.trim(),
-                    fullName: addresses[0]?.fullName || "Usuario Sistemobile",
-                    street: newAddrStreet.trim(),
-                    cityPostal: newAddrCity.trim() || "Ciudad",
-                    phone: "+52 55 0000 0000",
-                  });
-                  setNewAddrLabel("");
-                  setNewAddrStreet("");
-                  setNewAddrCity("");
-                }}
-                className="pt-2 space-y-1.5 border-t border-slate-200 dark:border-slate-800"
-              >
-                <input
-                  type="text"
-                  value={newAddrLabel}
-                  onChange={(e) => setNewAddrLabel(e.target.value)}
-                  placeholder="Etiqueta (ej. Oficina)"
-                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                />
-                <input
-                  type="text"
-                  value={newAddrStreet}
-                  onChange={(e) => setNewAddrStreet(e.target.value)}
-                  placeholder="Calle y número"
-                  className="w-full min-h-[38px] px-2.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                />
-                <button
-                  type="submit"
-                  className="w-full min-h-[38px] rounded-lg border border-slate-300 dark:border-slate-700 text-xs font-semibold hover:bg-white dark:hover:bg-slate-800"
-                >
-                  Añadir dirección
-                </button>
-              </form>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Demo — sin datos
+              </p>
             </div>
 
-            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-3">
+            <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5 space-y-2">
               <div className="flex items-center gap-2 text-xs font-semibold text-slate-800 dark:text-slate-200">
-                <CreditCard className="w-4 h-4 text-blue-600" />
-                Vista previa de formulario web
+                <CreditCard className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                Métodos de pago
               </div>
-              <div className="space-y-2">
-                <input
-                  type="text"
-                  value={demoName}
-                  onChange={(e) => setDemoName(e.target.value)}
-                  placeholder="Nombre completo"
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                />
-                <input
-                  type="text"
-                  value={demoStreet}
-                  onChange={(e) => setDemoStreet(e.target.value)}
-                  placeholder="Dirección de envío"
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                />
-                <input
-                  type="text"
-                  value={demoCity}
-                  onChange={(e) => setDemoCity(e.target.value)}
-                  placeholder="Ciudad y código postal"
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs"
-                />
-                <input
-                  type="text"
-                  value={demoCard}
-                  onChange={(e) => setDemoCard(e.target.value)}
-                  placeholder="Método de pago guardado"
-                  className="w-full min-h-[40px] px-3 rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-mono"
-                />
-              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                Demo — sin datos
+              </p>
             </div>
           </div>
         </section>

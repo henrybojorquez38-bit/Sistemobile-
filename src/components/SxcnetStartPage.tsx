@@ -188,6 +188,22 @@ export function SxcnetStartPage({
   const [searchResult, setSearchResult] = useState<SearchResponseData | null>(null);
   const [lastSearchedQuery, setLastSearchedQuery] = useState("");
 
+  // Quick Real AI Consultation Panel State (server-side /api/ai-mode)
+  const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [aiChatInput, setAiChatInput] = useState("");
+  const [aiChatMessages, setAiChatMessages] = useState<
+    Array<{
+      id: string;
+      role: "user" | "model";
+      content: string;
+      sources?: Array<{ title: string; uri: string }>;
+      timestamp: string;
+    }>
+  >([]);
+  const [aiChatLoading, setAiChatLoading] = useState(false);
+  const [aiChatError, setAiChatError] = useState<string | null>(null);
+  const aiChatInputRef = useRef<HTMLInputElement | null>(null);
+
   // Public Web & External Server Explorer State
   const [webExploreResult, setWebExploreResult] = useState<WebExploreResult | null>(null);
   const [exploringWeb, setExploringWeb] = useState(false);
@@ -400,6 +416,78 @@ export function SxcnetStartPage({
       setSearchError(err instanceof Error ? err.message : "Error de conexión al buscar en la web.");
     } finally {
       setSearching(false);
+    }
+  };
+
+  const sendToQuickAi = async (rawPrompt: string) => {
+    const trimmed = rawPrompt.trim();
+    if (!trimmed || aiChatLoading) return;
+
+    const userMessage = {
+      id: `qai_${Date.now()}_u`,
+      role: "user" as const,
+      content: trimmed,
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+
+    const nextMessages = [...aiChatMessages, userMessage];
+    setAiChatMessages(nextMessages);
+    setAiChatInput("");
+    setAiChatLoading(true);
+    setAiChatError(null);
+
+    try {
+      const res = await fetch("/api/ai-mode", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          messages: nextMessages.map((m) => ({ role: m.role, content: m.content })),
+          language: uiLang === "en" ? "Inglés" : "Español",
+          mode: "assistant",
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const rawErr = typeof data?.error === "string" ? data.error : "";
+        // Keep the error honest without asking for API keys or paid billing in UI
+        const sanitized =
+          rawErr && !/facturaci|secrets|clave|api_key|api key/i.test(rawErr)
+            ? rawErr
+            : t.askAiUnavailableError;
+        setAiChatError(sanitized);
+        return;
+      }
+
+      const replyText = typeof data?.reply === "string" ? data.reply.trim() : "";
+      if (!replyText) {
+        setAiChatError(t.askAiUnavailableError);
+        return;
+      }
+
+      setAiChatMessages((prev) => [
+        ...prev,
+        {
+          id: `qai_${Date.now()}_m`,
+          role: "model",
+          content: replyText,
+          sources: Array.isArray(data?.sources) ? data.sources : [],
+          timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+        },
+      ]);
+    } catch {
+      setAiChatError(t.askAiUnavailableError);
+    } finally {
+      setAiChatLoading(false);
+    }
+  };
+
+  const handleOpenAskAi = () => {
+    setAiChatOpen(true);
+    setAiChatError(null);
+    if (trimmedQuery) {
+      void sendToQuickAi(trimmedQuery);
+    } else {
+      window.setTimeout(() => aiChatInputRef.current?.focus(), 60);
     }
   };
 
@@ -1148,8 +1236,16 @@ export function SxcnetStartPage({
                   </button>
                 </div>
 
-                {/* Two Explicit Web Search Buttons: DuckDuckGo + Google */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {/* Explicit Action Buttons: Consultar con IA + DuckDuckGo + Google */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={handleOpenAskAi}
+                    className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-sm ${theme.primaryButtonClass}`}
+                  >
+                    <Sparkles className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{t.askAiBtn}</span>
+                  </button>
                   <a
                     href={duckDuckGoHref}
                     target="_blank"
@@ -1173,6 +1269,147 @@ export function SxcnetStartPage({
                 </div>
                 {voiceNote && <p className={`text-xs px-1 ${theme.textAccentClass}`}>{voiceNote}</p>}
               </form>
+
+              {/* Inline Real AI Consultation Panel (/api/ai-mode) */}
+              {aiChatOpen && (
+                <div
+                  role="region"
+                  aria-label={t.askAiTitle}
+                  className={`rounded-2xl border p-4 md:p-5 space-y-4 shadow-lg ${theme.cardClass}`}
+                >
+                  <div className={`flex items-start justify-between gap-3 border-b pb-3 ${theme.borderClass}`}>
+                    <div className="space-y-0.5 min-w-0">
+                      <h2 className={`text-sm md:text-base font-bold flex items-center gap-2 ${theme.textPrimaryClass}`}>
+                        <Sparkles className={`w-4 h-4 shrink-0 ${theme.textAccentClass}`} />
+                        <span className="truncate">{t.askAiTitle}</span>
+                      </h2>
+                      <p className={`text-xs ${theme.textSecondaryClass}`}>{t.askAiSubtitle}</p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {aiChatMessages.length > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAiChatMessages([]);
+                            setAiChatError(null);
+                          }}
+                          className={`min-h-[36px] px-2.5 rounded-lg border text-[11px] font-semibold ${theme.secondaryButtonClass}`}
+                        >
+                          {t.askAiClear}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setAiChatOpen(false)}
+                        aria-label={t.askAiClose}
+                        className={`min-h-[36px] min-w-[36px] rounded-lg border flex items-center justify-center ${theme.borderClass} ${theme.textPrimaryClass}`}
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Conversation Area */}
+                  <div className="space-y-3 max-h-80 overflow-y-auto pr-1">
+                    {aiChatMessages.length === 0 && !aiChatLoading && !aiChatError && (
+                      <p className={`text-xs py-2 ${theme.textSecondaryClass}`}>{t.askAiEmptyNotice}</p>
+                    )}
+                    {aiChatMessages.map((msg) => (
+                      <div
+                        key={msg.id}
+                        className={`rounded-2xl p-3.5 space-y-1.5 text-xs md:text-sm ${
+                          msg.role === "user"
+                            ? `${theme.primaryButtonClass} font-medium ml-8`
+                            : `border ${theme.subCardClass} ${theme.textPrimaryClass} mr-4`
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[11px] opacity-75 font-mono tabular-nums">
+                          <span>{msg.role === "user" ? (uiLang === "en" ? "You" : "Tú") : "IA · Sistemobile"}</span>
+                          <span>{msg.timestamp}</span>
+                        </div>
+                        <p className="whitespace-pre-wrap leading-relaxed">{msg.content}</p>
+                        {msg.sources && msg.sources.length > 0 && (
+                          <div className={`pt-1.5 border-t flex flex-wrap gap-2 ${theme.borderClass}`}>
+                            {msg.sources.slice(0, 4).map((src) => (
+                              <a
+                                key={src.uri}
+                                href={src.uri}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className={`text-[11px] hover:underline flex items-center gap-1 ${theme.textAccentClass}`}
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span className="truncate max-w-[180px]">{src.title}</span>
+                              </a>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                    {aiChatLoading && (
+                      <div className={`rounded-2xl border p-3.5 flex items-center gap-2 text-xs ${theme.subCardClass} ${theme.textSecondaryClass}`}>
+                        <Loader2 className={`w-4 h-4 animate-spin ${theme.textAccentClass}`} />
+                        <span>{uiLang === "en" ? "Consulting server AI..." : "Consultando con la IA del servidor..."}</span>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Honest error banner with fallback door to Scaner muse AI */}
+                  {aiChatError && (
+                    <div className="rounded-xl border border-rose-500/40 bg-rose-950/60 p-3.5 text-xs text-rose-100 space-y-2">
+                      <p className="leading-relaxed">{aiChatError}</p>
+                      <a
+                        href="https://scaner-muse-ai.ai.studio"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 font-bold underline text-rose-200 hover:text-white"
+                      >
+                        <span>Scaner muse AI (https://scaner-muse-ai.ai.studio)</span>
+                        <ExternalLink className="w-3.5 h-3.5" />
+                      </a>
+                    </div>
+                  )}
+
+                  {/* Chat Composer */}
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void sendToQuickAi(aiChatInput);
+                    }}
+                    className="flex gap-2"
+                  >
+                    <input
+                      ref={aiChatInputRef}
+                      type="text"
+                      value={aiChatInput}
+                      onChange={(e) => setAiChatInput(e.target.value)}
+                      placeholder={t.askAiPlaceholder}
+                      className={`flex-1 min-h-[44px] px-3.5 rounded-xl border text-xs md:text-sm focus:outline-none ${theme.inputWrapperClass} ${theme.inputTextClass}`}
+                    />
+                    <button
+                      type="submit"
+                      disabled={aiChatLoading || !aiChatInput.trim()}
+                      className={`min-h-[44px] px-4 rounded-xl text-xs font-bold disabled:opacity-50 flex items-center gap-1.5 whitespace-nowrap shrink-0 ${theme.primaryButtonClass}`}
+                    >
+                      {aiChatLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                      <span>{t.askAiSend}</span>
+                    </button>
+                  </form>
+
+                  <p className={`text-[11px] flex flex-wrap items-center gap-1 ${theme.textSecondaryClass}`}>
+                    <span>{t.askAiFallbackNote}</span>
+                    <a
+                      href="https://scaner-muse-ai.ai.studio"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`font-semibold underline inline-flex items-center gap-1 ${theme.textAccentClass}`}
+                    >
+                      <span>Scaner muse AI</span>
+                      <ExternalLink className="w-3 h-3" />
+                    </a>
+                  </p>
+                </div>
+              )}
 
               {/* Live Filtered Ecosystem Doors Results */}
               {trimmedQuery.length > 0 && (

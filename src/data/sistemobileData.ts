@@ -1,9 +1,6 @@
 import {
-  AutofillAddress,
-  AutofillCard,
   BrowserTab,
   GreetingCardPreset,
-  SavedPassword,
   TabGroup,
 } from "../types";
 
@@ -265,51 +262,5 @@ export const INITIAL_TABS: BrowserTab[] = [
     groupId: "grp-reading",
     section: "traductor",
     device: "Chromebook Plus",
-  },
-];
-
-export const INITIAL_PASSWORDS: SavedPassword[] = [
-  {
-    id: "pw-1",
-    site: "correo.google.com",
-    username: "henry.bojorquez@gmail.com",
-    password: "K9!mP4#vQ2xL8@zR",
-    updatedAt: "Hace 3 días",
-  },
-  {
-    id: "pw-2",
-    site: "banca-movil.ejemplo.es",
-    username: "h.bojorquez",
-    password: "123456",
-    updatedAt: "Hace 8 meses",
-  },
-  {
-    id: "pw-3",
-    site: "nube.sistemobile.app",
-    username: "henry.bojorquez@gmail.com",
-    password: "Tr7$wN9&pB3qY5!e",
-    updatedAt: "Hace 2 semanas",
-  },
-];
-
-export const INITIAL_ADDRESSES: AutofillAddress[] = [
-  {
-    id: "addr-1",
-    label: "Casa",
-    fullName: "Henry Bojórquez",
-    street: "Av. Reforma 245, Piso 4",
-    cityPostal: "Ciudad de México, 06500",
-    phone: "+52 55 4120 8890",
-  },
-];
-
-export const INITIAL_CARDS: AutofillCard[] = [
-  {
-    id: "card-1",
-    alias: "Tarjeta Principal",
-    brand: "Visa",
-    last4: "4821",
-    expiry: "09/29",
-    holder: "HENRY BOJORQUEZ",
   },
 ];

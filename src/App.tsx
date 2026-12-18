@@ -31,9 +31,6 @@ import { TutorialModal } from "./components/TutorialModal";
 import { WelftIncognitoStudioView } from "./components/WelftIncognitoStudioView";
 import { STARTER_STUDIO_FILES } from "./data/starterProject";
 import {
-  INITIAL_ADDRESSES,
-  INITIAL_CARDS,
-  INITIAL_PASSWORDS,
   INITIAL_TABS,
   INITIAL_TAB_GROUPS,
 } from "./data/sistemobileData";
@@ -50,14 +47,11 @@ import {
 import {
   AiMemoryItem,
   AiOsExecutedAction,
-  AutofillAddress,
-  AutofillCard,
   BrowserTab,
   MsnInboxMessage,
   MsnNotificationSettings,
   NavSection,
   OsTask,
-  SavedPassword,
   TabGroup,
 } from "./types";
 import { StudioAppProject, StudioCheckpoint, StudioFilesMap } from "./types/studio";
@@ -142,14 +136,10 @@ export default function App() {
   const [groups, setGroups] = useLocalStorageState<TabGroup[]>("sm_groups", INITIAL_TAB_GROUPS);
   const [activeTabId, setActiveTabId] = useState<string>(INITIAL_TABS[0].id);
 
-  const [passwords, setPasswords] = useLocalStorageState<SavedPassword[]>("sm_passwords", INITIAL_PASSWORDS);
-  const [addresses, setAddresses] = useLocalStorageState<AutofillAddress[]>("sm_addresses", INITIAL_ADDRESSES);
-  const [cards] = useLocalStorageState<AutofillCard[]>("sm_cards", INITIAL_CARDS);
-
   const [tasks, setTasks] = useLocalStorageState<OsTask[]>("sm_tasks", [
     {
       id: "task-1",
-      title: "Revisar contraseñas débiles en Verificación de Seguridad",
+      title: "Revisar Protección Mejorada en Verificación de Seguridad",
       done: false,
       createdAt: "Hoy",
     },
@@ -225,6 +215,16 @@ export default function App() {
   useEffect(() => {
     document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.removeItem("sm_passwords");
+      window.localStorage.removeItem("sm_addresses");
+      window.localStorage.removeItem("sm_cards");
+    } catch {
+      // Ignore storage access errors
+    }
+  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -879,25 +879,6 @@ export default function App() {
     setLocalMsnMessages((prev) => prev.map((m) => (m.id === id ? { ...m, read: true } : m)));
   };
 
-  const handleAddPassword = (entry: Omit<SavedPassword, "id" | "updatedAt">) => {
-    setPasswords((prev) => [
-      {
-        ...entry,
-        id: `pw-${Date.now()}`,
-        updatedAt: "Recién guardada",
-      },
-      ...prev,
-    ]);
-  };
-
-  const handleDeletePassword = (id: string) => {
-    setPasswords((prev) => prev.filter((p) => p.id !== id));
-  };
-
-  const handleAddAddress = (addr: Omit<AutofillAddress, "id">) => {
-    setAddresses((prev) => [...prev, { ...addr, id: `addr-${Date.now()}` }]);
-  };
-
   const hideDesktopChrome = activeSection === "aistudio" && aiStudioDistractionFree;
 
   const sharedDrawersAndModals = (
@@ -1154,12 +1135,6 @@ export default function App() {
           <SecuritySyncView
             enhancedProtection={enhancedProtection}
             onToggleEnhancedProtection={setEnhancedProtection}
-            passwords={passwords}
-            onAddPassword={handleAddPassword}
-            onDeletePassword={handleDeletePassword}
-            addresses={addresses}
-            cards={cards}
-            onAddAddress={handleAddAddress}
             tabs={tabs}
             groups={groups}
             onOpenTabsDrawer={() => setTabsOpen(true)}
