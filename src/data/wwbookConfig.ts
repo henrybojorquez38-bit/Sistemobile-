@@ -411,6 +411,14 @@ export const ECOSYSTEM_NODES: EcosystemNodeItem[] = [
     statusEn: "Online",
   },
   {
+    name: "NovaCell Studio",
+    descEs: "Constructor visual de sitios con datos en servidor; Solaris Núcleo 1.618 vive adentro.",
+    descEn: "Visual site builder with server-side data; Solaris Núcleo 1.618 lives inside.",
+    url: "https://novacell-studio.ai.studio",
+    statusEs: "En línea",
+    statusEn: "Online",
+  },
+  {
     name: "Mobile Store",
     descEs: "Tienda de aplicaciones y paquetes móviles del ecosistema",
     descEn: "Ecosystem mobile apps and packages store",
