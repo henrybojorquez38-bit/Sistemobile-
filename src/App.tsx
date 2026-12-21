@@ -12,7 +12,7 @@ import {
   updateDoc,
   where,
 } from "firebase/firestore";
-import { Camera, Languages, LayoutGrid, Search, ShieldCheck, Sparkles } from "lucide-react";
+import { ArrowLeft, Camera, Eye, EyeOff, Languages, LayoutGrid, Lock, Menu, MoreVertical, Search, Settings, ShieldCheck, Sparkles, Unlock, X, Zap } from "lucide-react";
 import { AiHubView } from "./components/AiHubView";
 import { AiModeView } from "./components/AiModeView";
 import { AiOsAgentView } from "./components/AiOsAgentView";
@@ -23,6 +23,8 @@ import { OfflineIndicator } from "./components/PWAInstallControls";
 import { PlatformFunctionsModal } from "./components/PlatformFunctionsModal";
 import { SearchGoView } from "./components/SearchGoView";
 import { SecuritySyncView } from "./components/SecuritySyncView";
+import { BROWSER_ENGINES_AI, SettingsToolsPanel } from "./components/SettingsToolsPanel";
+import { StudioMinomusConfirmPayload, StudioMinomusLoginPayload } from "./components/StudioMinomusModals";
 import { StudioWorkspace } from "./components/StudioWorkspace";
 import { SxcnetStartPage } from "./components/SxcnetStartPage";
 import { TabsDrawer } from "./components/TabsDrawer";
@@ -33,6 +35,7 @@ import { STARTER_STUDIO_FILES } from "./data/starterProject";
 import {
   INITIAL_TABS,
   INITIAL_TAB_GROUPS,
+  SUPPORTED_LANGUAGES,
 } from "./data/sistemobileData";
 import {
   auth,
@@ -48,11 +51,16 @@ import {
   AiMemoryItem,
   AiOsExecutedAction,
   BrowserTab,
+  BrowsingHistoryEntry,
+  FavoriteBookmark,
+  MatrixBackgroundId,
   MsnInboxMessage,
   MsnNotificationSettings,
   NavSection,
   OsTask,
+  StudioMinomusSession,
   TabGroup,
+  UniversalDownloadRecord,
 } from "./types";
 import { StudioAppProject, StudioCheckpoint, StudioFilesMap } from "./types/studio";
 
@@ -125,8 +133,47 @@ export default function App() {
   const [tutorialOpen, setTutorialOpen] = useState<boolean>(() => !tutorialSeen);
 
   const [darkMode, setDarkMode] = useLocalStorageState<boolean>("sm_matrix_theme_v2", true);
+  const [matrixBg, setMatrixBg] = useLocalStorageState<MatrixBackgroundId>("sm_matrix_bg_v1", "classic");
   const [goMode, setGoMode] = useLocalStorageState<boolean>("sm_go_mode", false);
   const [enhancedProtection, setEnhancedProtection] = useLocalStorageState<boolean>("sm_enhanced_sec", true);
+  const [langMenuOpen, setLangMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [autoOpenStudioSettings, setAutoOpenStudioSettings] = useState(false);
+  const [moreInfoOpen, setMoreInfoOpen] = useState(false);
+
+  // Studio Minomus subscription session held exclusively in React memory (never persisted to browser storage)
+  const [studioMinomusSession, setStudioMinomusSession] = useState<StudioMinomusSession | null>(null);
+
+  // Skaner INC-cr (Incógnito-Cloud Run) session state — never persisted to localStorage
+  const [incognitoTabs, setIncognitoTabs] = useState<BrowserTab[]>([]);
+  const [incognitoMode, setIncognitoMode] = useState<boolean>(false);
+  const [incognitoLocked, setIncognitoLocked] = useState<boolean>(false);
+  const [lockIncognitoOnLeave, setLockIncognitoOnLeave] = useLocalStorageState<boolean>(
+    "sm_lock_incognito_on_leave_v1",
+    false
+  );
+  const [blockThirdPartyCookiesIncognito, setBlockThirdPartyCookiesIncognito] = useState<boolean>(true);
+
+  // Browser tools state: Auto AI Engine, Daily Auto-Purged History, Favorites, Recent Tabs, Downloads, Zoom, Preview
+  const [autoEngineAi, setAutoEngineAi] = useLocalStorageState<boolean>("sm_auto_engine_ai_v1", true);
+  const [selectedEngineId, setSelectedEngineId] = useLocalStorageState<string>(
+    "sm_selected_engine_id_v1",
+    "auto_google_gemini"
+  );
+  const [historyEnabled, setHistoryEnabled] = useLocalStorageState<boolean>("sm_history_enabled_v1", false);
+  const [historyDayKey, setHistoryDayKey] = useLocalStorageState<string>(
+    "sm_history_day_v1",
+    new Date().toISOString().slice(0, 10)
+  );
+  const [historyEntries, setHistoryEntries] = useLocalStorageState<BrowsingHistoryEntry[]>(
+    "sm_history_entries_v1",
+    []
+  );
+  const [recentTabs, setRecentTabs] = useLocalStorageState<BrowsingHistoryEntry[]>("sm_recent_tabs_v1", []);
+  const [favorites, setFavorites] = useLocalStorageState<FavoriteBookmark[]>("sm_favorites_v1", []);
+  const [downloads, setDownloads] = useLocalStorageState<UniversalDownloadRecord[]>("sm_downloads_v1", []);
+  const [platformZoom, setPlatformZoom] = useLocalStorageState<number>("sm_platform_zoom_v1", 100);
+  const [previewOpen, setPreviewOpen] = useState(false);
 
   const primaryLanguage = "Español";
   const [secondaryLanguage, setSecondaryLanguage] = useLocalStorageState<string>("sm_second_lang", "Inglés");
@@ -216,6 +263,40 @@ export default function App() {
     document.documentElement.classList.toggle("dark", darkMode);
   }, [darkMode]);
 
+  // Apply platform zoom cleanly via root rem scale
+  useEffect(() => {
+    const safeZoom = Math.min(150, Math.max(75, platformZoom));
+    document.documentElement.style.fontSize = `${(16 * safeZoom) / 100}px`;
+    return () => {
+      document.documentElement.style.fontSize = "16px";
+    };
+  }, [platformZoom]);
+
+  // Automatic daily history purge for sistemobile blue INC
+  useEffect(() => {
+    const checkDayRollover = () => {
+      const todayKey = new Date().toISOString().slice(0, 10);
+      if (historyDayKey !== todayKey) {
+        setHistoryDayKey(todayKey);
+        setHistoryEntries([]);
+      }
+    };
+    checkDayRollover();
+    const timer = window.setInterval(checkDayRollover, 60_000);
+    return () => window.clearInterval(timer);
+  }, [historyDayKey, setHistoryDayKey, setHistoryEntries]);
+
+  // Lock incognito tabs when user leaves Skaner INC-cr (if enabled in Privacy & Security)
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden && lockIncognitoOnLeave && incognitoTabs.length > 0) {
+        setIncognitoLocked(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [lockIncognitoOnLeave, incognitoTabs.length]);
+
   useEffect(() => {
     try {
       window.localStorage.removeItem("sm_passwords");
@@ -225,6 +306,32 @@ export default function App() {
       // Ignore storage access errors
     }
   }, []);
+
+  // Automatically enable Google Go data saver on slow connections / Save-Data, or Chrome Completo on fast links
+  useEffect(() => {
+    const nav = navigator as Navigator & {
+      connection?: {
+        saveData?: boolean;
+        effectiveType?: string;
+        addEventListener?: (type: string, listener: () => void) => void;
+        removeEventListener?: (type: string, listener: () => void) => void;
+      };
+    };
+    const conn = nav.connection;
+    if (!conn) return;
+
+    const syncConnectionMode = () => {
+      const slowTypes = new Set(["slow-2g", "2g", "3g"]);
+      const shouldUseGo = Boolean(conn.saveData || (conn.effectiveType && slowTypes.has(conn.effectiveType)));
+      setGoMode(shouldUseGo);
+    };
+
+    syncConnectionMode();
+    conn.addEventListener?.("change", syncConnectionMode);
+    return () => {
+      conn.removeEventListener?.("change", syncConnectionMode);
+    };
+  }, [setGoMode]);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, async (nextUser) => {
@@ -412,12 +519,122 @@ export default function App() {
     setTutorialOpen(false);
   };
 
+  const recordHistoryAndRecent = (title: string, section: NavSection, url: string) => {
+    if (incognitoMode) return;
+    const nowTime = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const todayKey = new Date().toISOString().slice(0, 10);
+    const entry: BrowsingHistoryEntry = {
+      id: `hist_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: title.slice(0, 100),
+      section,
+      url,
+      timestamp: nowTime,
+      dayKey: todayKey,
+    };
+    setRecentTabs((prev) => [entry, ...prev.filter((r) => r.title !== entry.title)].slice(0, 12));
+    if (historyEnabled) {
+      setHistoryEntries((prev) => [entry, ...prev.slice(0, 49)]);
+    }
+  };
+
+  const handleOpenIncognitoTab = (section: NavSection = "buscar", title = "Skaner INC-cr · Ventana privada") => {
+    const newIncTab: BrowserTab = {
+      id: `inc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title,
+      url: `https://skaner-inc-cr.cloud/${section}`,
+      groupId: "incognito",
+      section,
+      device: "Skaner INC-cr",
+      isIncognito: true,
+    };
+    setIncognitoTabs((prev) => [newIncTab, ...prev]);
+    setIncognitoMode(true);
+    setIncognitoLocked(false);
+    setShowStartPage(false);
+    setActiveSection(section);
+    setMoreInfoOpen(false);
+    setSettingsOpen(false);
+    setLangMenuOpen(false);
+  };
+
+  const handleCloseIncognitoTab = (id: string) => {
+    setIncognitoTabs((prev) => {
+      const next = prev.filter((t) => t.id !== id);
+      if (next.length === 0) {
+        setIncognitoMode(false);
+        setIncognitoLocked(false);
+        setBlockThirdPartyCookiesIncognito(true);
+      }
+      return next;
+    });
+  };
+
+  const handleCloseAllIncognito = () => {
+    setIncognitoTabs([]);
+    setIncognitoMode(false);
+    setIncognitoLocked(false);
+    setBlockThirdPartyCookiesIncognito(true);
+    setLangMenuOpen(false);
+  };
+
+  const handleTriggerUniversalDownload = (filename: string, format: string, content: string, mimeType: string) => {
+    try {
+      const blob = new Blob([content], { type: mimeType || "application/octet-stream" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename;
+      link.click();
+      URL.revokeObjectURL(url);
+    } catch {
+      // Safe fallback
+    }
+    const bytes = new Blob([content]).size;
+    const sizeLabel = bytes >= 1024 ? `${(bytes / 1024).toFixed(1)} KB` : `${bytes} B`;
+    const rec: UniversalDownloadRecord = {
+      id: `dl_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      filename,
+      format,
+      mimeType,
+      sizeLabel,
+      savedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+      contentPreview: content.slice(0, 140),
+    };
+    setDownloads((prev) => [rec, ...prev.slice(0, 29)]);
+  };
+
+  const handleAddFavorite = (title: string, url: string, section: NavSection = activeSection) => {
+    const cleanTitle = title.trim() || `Sistemobile · ${section}`;
+    const item: FavoriteBookmark = {
+      id: `fav_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: cleanTitle.slice(0, 100),
+      url,
+      section,
+      savedAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    };
+    setFavorites((prev) => [item, ...prev.filter((f) => f.title !== item.title)].slice(0, 30));
+  };
+
   const handleNavigate = (section: NavSection, initialPrompt?: string) => {
     if (section === "ia" && initialPrompt) {
       setAiWorkspaceMode("chat");
       setAiInitialPrompt(initialPrompt);
     }
+    setMoreInfoOpen(false);
+    setSettingsOpen(false);
     setActiveSection(section);
+    const labelMap: Record<NavSection, string> = {
+      buscar: "Buscador Sistemobile",
+      ia: "Modo IA y AI OS",
+      lens: "Google Lens",
+      traductor: "Traductor",
+      seguridad: "Seguridad",
+      studio: "Studio Apps",
+      aihub: "Hub IA y PDF",
+      aistudio: "AIStudio Móvil",
+      welft: "Skaner Incógnito",
+    };
+    recordHistoryAndRecent(labelMap[section] || section, section, `https://sistemobile.google/${section}`);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
@@ -879,7 +1096,60 @@ export default function App() {
     setLocalMsnMessages((prev) => prev.map((m) => (m.id === id ? { ...m, read: true } : m)));
   };
 
-  const hideDesktopChrome = activeSection === "aistudio" && aiStudioDistractionFree;
+  const handleLoginStudioMinomus = async (payload: StudioMinomusLoginPayload) => {
+    const res = await fetch("/api/studio-minomus/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "No se pudo iniciar sesión en Studio Minomus.");
+    }
+    setStudioMinomusSession(data as StudioMinomusSession);
+  };
+
+  const handleConfirmStudioMinomusSettings = async (payload: StudioMinomusConfirmPayload) => {
+    const headers: Record<string, string> = { "Content-Type": "application/json" };
+    if (studioMinomusSession?.token) {
+      headers.Authorization = `Bearer ${studioMinomusSession.token}`;
+    }
+    const res = await fetch("/api/studio-minomus/confirm-settings", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(payload),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || "No se pudo confirmar la contraseña en Ajustes.");
+    }
+    const nextSession = data as StudioMinomusSession;
+    setStudioMinomusSession(nextSession);
+
+    await pushMsnMessage(
+      "soportedigital@msndigital.com",
+      "ecosystem",
+      "Studio Minomus ★ confirmado · Bienvenida WWsmobile",
+      nextSession.welcomeMessage ||
+        `Cuenta Studio Minomus ★ confirmada y vinculada a WhatsApp Sistemobile (https://wwsmobile.ai.studio).`
+    );
+  };
+
+  const handleLogoutStudioMinomus = async () => {
+    const currentToken = studioMinomusSession?.token;
+    setStudioMinomusSession(null);
+    if (!currentToken) return;
+    try {
+      await fetch("/api/studio-minomus/logout", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${currentToken}` },
+      });
+    } catch {
+      // Ignore logout network hiccups
+    }
+  };
+
+  const hideDesktopChrome = (activeSection === "aistudio" && aiStudioDistractionFree) || previewOpen;
 
   const sharedDrawersAndModals = (
     <>
@@ -890,10 +1160,12 @@ export default function App() {
         groups={groups}
         activeTabId={activeTabId}
         onSelectTab={(tab) => {
+          setIncognitoMode(false);
           setActiveTabId(tab.id);
           handleEnterPlatform(tab.section);
         }}
         onCreateTab={(title, section, groupId) => {
+          setIncognitoMode(false);
           handleCreateTab(title, section, groupId);
           setShowStartPage(false);
         }}
@@ -909,6 +1181,21 @@ export default function App() {
           setShowStartPage(true);
           window.scrollTo({ top: 0, behavior: "smooth" });
         }}
+        onNavigate={(section) => {
+          setIncognitoMode(false);
+          handleEnterPlatform(section);
+        }}
+        incognitoTabs={incognitoTabs}
+        incognitoLocked={incognitoLocked}
+        onUnlockIncognito={() => setIncognitoLocked(false)}
+        onOpenIncognitoTab={() => handleOpenIncognitoTab("buscar")}
+        onSelectIncognitoTab={(tab) => {
+          setIncognitoMode(true);
+          setShowStartPage(false);
+          setActiveSection(tab.section);
+        }}
+        onCloseIncognitoTab={handleCloseIncognitoTab}
+        onCloseAllIncognitoTabs={handleCloseAllIncognito}
       />
 
       <PlatformFunctionsModal
@@ -965,6 +1252,123 @@ export default function App() {
       <OfflineIndicator />
 
       <TutorialModal open={!showStartPage && tutorialOpen} onClose={handleCloseTutorial} />
+
+      {settingsOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-sm"
+          onClick={() => setSettingsOpen(false)}
+          aria-hidden="true"
+        />
+      )}
+
+      {settingsOpen && (
+        <aside
+          role="dialog"
+          aria-modal="true"
+          aria-label="Ajustes de Sistemobile"
+          className="fixed inset-y-0 right-0 z-50 w-1/2 min-w-[270px] bg-white dark:bg-slate-950 border-l border-slate-200 dark:border-sky-400/35 shadow-2xl flex flex-col justify-between overflow-y-auto p-4 sm:p-6"
+        >
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-2 border-b border-slate-200 dark:border-slate-800 pb-3">
+              <div className="flex items-center gap-2 min-w-0">
+                <Settings className="w-5 h-5 text-blue-600 dark:text-sky-400 shrink-0" />
+                <div className="min-w-0">
+                  <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white truncate">
+                    Ajustes
+                  </h2>
+                  <p className="text-[10px] text-slate-500 dark:text-sky-300/80 truncate">
+                    sistemobile blue INC · Skaner INC-cr
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(false)}
+                aria-label="Cerrar ajustes"
+                className="min-h-[40px] min-w-[40px] rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-900 transition-colors shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <SettingsToolsPanel
+              activeSection={activeSection}
+              darkMode={darkMode}
+              onToggleDarkMode={() => setDarkMode((prev) => !prev)}
+              matrixBg={matrixBg}
+              onChangeMatrixBg={(bg) => {
+                setMatrixBg(bg);
+                if (!darkMode) setDarkMode(true);
+              }}
+              enhancedProtection={enhancedProtection}
+              onToggleEnhancedProtection={setEnhancedProtection}
+              goMode={goMode}
+              onToggleGoMode={setGoMode}
+              incognitoMode={incognitoMode}
+              lockIncognitoOnLeave={lockIncognitoOnLeave}
+              onToggleLockIncognitoOnLeave={setLockIncognitoOnLeave}
+              blockThirdPartyCookiesIncognito={blockThirdPartyCookiesIncognito}
+              onToggleBlockThirdPartyCookiesIncognito={() => setBlockThirdPartyCookiesIncognito((prev) => !prev)}
+              onOpenIncognitoTab={() => handleOpenIncognitoTab("buscar")}
+              onCloseAllIncognito={handleCloseAllIncognito}
+              onOpenTabsDrawer={() => {
+                setSettingsOpen(false);
+                setTabsOpen(true);
+              }}
+              autoEngineAi={autoEngineAi}
+              onToggleAutoEngineAi={setAutoEngineAi}
+              selectedEngineId={selectedEngineId}
+              onSelectEngineId={setSelectedEngineId}
+              historyEnabled={historyEnabled}
+              onToggleHistoryEnabled={setHistoryEnabled}
+              historyDayKey={historyDayKey}
+              historyEntries={historyEntries}
+              onClearHistory={() => setHistoryEntries([])}
+              favorites={favorites}
+              onAddCurrentFavorite={() =>
+                handleAddFavorite(
+                  `Sistemobile · ${activeSection}`,
+                  window.location.href,
+                  activeSection
+                )
+              }
+              onDeleteFavorite={(id) => setFavorites((prev) => prev.filter((f) => f.id !== id))}
+              recentTabs={recentTabs}
+              downloads={downloads}
+              onTriggerUniversalDownload={handleTriggerUniversalDownload}
+              onDeleteDownload={(id) => setDownloads((prev) => prev.filter((d) => d.id !== id))}
+              platformZoom={platformZoom}
+              onChangeZoom={setPlatformZoom}
+              previewOpen={previewOpen}
+              onTogglePreview={() => {
+                setPreviewOpen((prev) => !prev);
+                setSettingsOpen(false);
+              }}
+              onNavigate={(section) => handleNavigate(section)}
+              onOpenMoreInfo={() => {
+                setSettingsOpen(false);
+                setMoreInfoOpen(true);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              onSendFeedback={async (message) => {
+                await handleSendSupportAi(`[Comentario de usuario]: ${message}`);
+              }}
+              user={user}
+              authLoading={authLoading}
+              onSignInGoogle={() => {
+                void handleSignInGoogle();
+              }}
+              studioMinomusSession={studioMinomusSession}
+              onConfirmStudioMinomusSettings={handleConfirmStudioMinomusSettings}
+              autoOpenStudioSettings={autoOpenStudioSettings}
+            />
+          </div>
+
+          <div className="pt-4 mt-4 border-t border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
+            Idioma: {activeResultLanguage} · Zoom: {platformZoom}% · {incognitoMode ? "Skaner INC-cr" : goMode ? "Google Go (-40% datos)" : "Chrome Completo"}
+          </div>
+        </aside>
+      )}
     </>
   );
 
@@ -979,6 +1383,19 @@ export default function App() {
           onOpenTabsDrawer={() => setTabsOpen(true)}
           language={activeResultLanguage}
           tabsCount={tabs.length}
+          user={user}
+          authLoading={authLoading}
+          onSignInGoogle={() => {
+            void handleSignInGoogle();
+          }}
+          studioMinomusSession={studioMinomusSession}
+          onLoginStudioMinomus={handleLoginStudioMinomus}
+          onConfirmStudioMinomusSettings={handleConfirmStudioMinomusSettings}
+          onLogoutStudioMinomus={handleLogoutStudioMinomus}
+          onOpenAjustesDrawer={(focusStudioMinomus = false) => {
+            setAutoOpenStudioSettings(focusStudioMinomus);
+            setSettingsOpen(true);
+          }}
         />
         {sharedDrawersAndModals}
       </>
@@ -986,30 +1403,30 @@ export default function App() {
   }
 
   return (
-    <div className="relative min-h-screen flex flex-col bg-slate-50 text-slate-900 dark:bg-[#020617] dark:text-slate-100">
-      <MatrixCloudBackdrop enabled={darkMode} />
+    <div className="relative min-h-screen flex flex-col bg-slate-50/55 text-slate-900 dark:bg-transparent dark:text-slate-100">
+      <MatrixCloudBackdrop enabled={darkMode || matrixBg !== "classic"} themeId={matrixBg} />
 
       {/* Strict 3-Zone Top Navigation Bar (auto-hidden when AIStudio mobile focus mode is active) */}
       {!hideDesktopChrome && (
-        <header className="sticky top-0 z-40 h-12 md:h-14 bg-white/90 dark:bg-slate-950/85 backdrop-blur-md border-b border-slate-200 dark:border-sky-400/35">
-        <div className="max-w-7xl mx-auto h-full px-4 md:px-6 flex items-center justify-between gap-8">
+        <header className="sticky top-0 z-40 h-12 md:h-14 bg-white/55 dark:bg-slate-950/35 backdrop-blur-md border-b border-slate-200/70 dark:border-sky-400/35">
+        <div className="max-w-7xl mx-auto h-full px-3 sm:px-4 md:px-6 flex items-center justify-between gap-2 md:gap-8">
           {/* Zone 1: Top-Left Corner Platform Functions Button + Wordmark */}
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex items-center gap-2 shrink min-w-0">
             <button
               type="button"
               onClick={() => setPlatformModalOpen(true)}
-              className="min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-sky-400/50 bg-slate-100 dark:bg-sky-950/60 text-slate-800 dark:text-sky-200 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-sky-900/70 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              className="min-h-[36px] px-2.5 sm:px-3 py-1.5 rounded-xl border border-slate-200 dark:border-sky-400/50 bg-slate-100 dark:bg-sky-950/60 text-slate-800 dark:text-sky-200 text-xs font-semibold hover:bg-slate-200 dark:hover:bg-sky-900/70 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
               title="Mis Apps, GitHub, Cuenta Google y Chatbot de Diagnóstico"
             >
               <LayoutGrid className="w-3.5 h-3.5 text-blue-600 dark:text-sky-400" />
-              <span>Funciones</span>
+              <span className="hidden sm:inline">Funciones</span>
             </button>
             <button
               type="button"
               onClick={() => handleNavigate("buscar")}
-              className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-sky-300 whitespace-nowrap shrink-0 text-left"
+              className="font-display text-sm sm:text-lg font-bold tracking-tight text-slate-900 dark:text-sky-300 truncate min-w-0 text-left"
             >
-              Sistemobile
+              Sistemobile Blue
             </button>
           </div>
 
@@ -1038,16 +1455,383 @@ export default function App() {
           <button
             type="button"
             onClick={() => setTabsOpen(true)}
-            className="min-h-[38px] md:min-h-[40px] px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90 transition-opacity tabular-nums whitespace-nowrap shrink-0 dark:shadow-[0_0_16px_rgba(56,189,248,0.4)]"
+            aria-label="Abrir pestañas y grupos"
+            className="min-h-[38px] md:min-h-[40px] px-3 sm:px-4 py-1.5 rounded-xl bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90 transition-opacity tabular-nums whitespace-nowrap shrink-0 flex items-center gap-1.5 dark:shadow-[0_0_16px_rgba(56,189,248,0.4)]"
           >
-            Pestañas ({tabs.length})
+            <Menu className="w-4 h-4 shrink-0" />
+            <span>Pestañas ({tabs.length})</span>
           </button>
         </div>
         </header>
       )}
 
+      {/* Top-left 3-Dots Language Menu & Top-right Ajustes + Lens Buttons */}
+      {!hideDesktopChrome && (
+        <div className="relative z-30 max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 pt-2 flex items-start justify-between gap-4">
+          <div className="relative inline-block">
+            <button
+              type="button"
+              onClick={() => setLangMenuOpen((prev) => !prev)}
+              aria-expanded={langMenuOpen}
+              aria-label="Traductor de idioma"
+              title="Traductor de idioma"
+              className="min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-sky-400/50 bg-white/90 dark:bg-slate-900/90 text-slate-700 dark:text-sky-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center justify-center shadow-sm"
+            >
+              <MoreVertical className="w-4 h-4" />
+            </button>
+
+            {langMenuOpen && (
+              <div className="absolute left-0 mt-2 w-72 rounded-2xl border border-slate-200 dark:border-sky-400/40 bg-white dark:bg-slate-900 shadow-xl p-4 space-y-3 z-50">
+                <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-slate-800 pb-2">
+                  <span className="text-xs font-semibold text-slate-800 dark:text-white flex items-center gap-1.5">
+                    <Languages className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                    Traductor de idioma
+                  </span>
+                  <span className="text-[11px] font-medium text-blue-600 dark:text-sky-300">
+                    {activeResultLanguage}
+                  </span>
+                </div>
+
+                <div className="space-y-2">
+                  <button
+                    type="button"
+                    onClick={handleToggleActiveResultLanguage}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Languages className="w-3.5 h-3.5" />
+                    Cambiar idioma activo ({activeResultLanguage})
+                  </button>
+
+                  <label className="block space-y-1">
+                    <span className="text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                      Segundo idioma
+                    </span>
+                    <select
+                      aria-label="Configurar segundo idioma"
+                      value={secondaryLanguage}
+                      onChange={(e) => handleChangeSecondaryLanguage(e.target.value)}
+                      className="w-full min-h-[38px] px-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-xs font-medium text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer"
+                    >
+                      {SUPPORTED_LANGUAGES.filter((l) => l !== primaryLanguage).map((lang) => (
+                        <option key={lang} value={lang}>
+                          {lang}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setLangMenuOpen(false);
+                      handleNavigate("traductor");
+                    }}
+                    className="w-full min-h-[38px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                  >
+                    Abrir Traductor completo
+                  </button>
+
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800 space-y-1.5">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenIncognitoTab("buscar")}
+                      className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-slate-950 border border-purple-500/50 text-xs font-semibold text-purple-200 hover:bg-purple-950/70 transition-colors flex items-center justify-center gap-1.5"
+                    >
+                      <EyeOff className="w-3.5 h-3.5 text-purple-400" />
+                      Abrir en una nueva ventana de incógnito
+                    </button>
+
+                    {incognitoTabs.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={handleCloseAllIncognito}
+                        className="w-full min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition-colors"
+                      >
+                        Cerrar todas las pestañas de incógnito
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLangMenuOpen(false);
+                        setSettingsOpen(true);
+                      }}
+                      className="w-full min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    >
+                      Configuración → Privacidad y seguridad
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setSettingsOpen(true)}
+              aria-expanded={settingsOpen}
+              aria-label="Abrir ajustes"
+              className="min-h-[36px] px-3 py-1.5 rounded-xl border border-slate-200 dark:border-sky-400/50 bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-sky-200 text-xs font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0"
+            >
+              <Settings className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+              <span>Ajustes</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleNavigate("lens")}
+              aria-label="Abrir Google Lens"
+              className={`md:hidden min-h-[36px] px-3 py-1.5 rounded-xl border text-xs font-semibold transition-colors flex items-center gap-1.5 shadow-sm whitespace-nowrap shrink-0 ${
+                activeSection === "lens"
+                  ? "border-blue-600 dark:border-sky-400 bg-blue-600 dark:bg-sky-500 text-white dark:text-slate-950"
+                  : "border-slate-200 dark:border-sky-400/50 bg-white/90 dark:bg-slate-900/90 text-slate-800 dark:text-sky-200 hover:bg-slate-100 dark:hover:bg-slate-800"
+              }`}
+            >
+              <Camera
+                className={`w-4 h-4 ${
+                  activeSection === "lens" ? "text-current" : "text-blue-600 dark:text-sky-400"
+                }`}
+              />
+              <span>Lens</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Always-visible Breadcrumb Bar with Inicio & Atrás */}
+      {!hideDesktopChrome && (
+        <nav
+          aria-label="Ruta de navegación"
+          className="relative z-20 max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 pt-2"
+        >
+          <div className="rounded-xl border border-slate-200/80 dark:border-sky-400/25 bg-white/80 dark:bg-slate-950/65 backdrop-blur-md px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+            <div className="flex flex-wrap items-center gap-1.5 min-w-0 text-slate-600 dark:text-slate-300">
+              <span className="font-semibold text-slate-500 dark:text-slate-400">Estás en:</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreInfoOpen(false);
+                  setShowStartPage(true);
+                  setActiveSection("buscar");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="font-semibold text-blue-600 dark:text-sky-300 hover:underline"
+              >
+                Inicio
+              </button>
+              <span aria-hidden="true" className="text-slate-400">&gt;</span>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreInfoOpen(false);
+                  handleNavigate("buscar");
+                }}
+                className="font-semibold text-slate-800 dark:text-sky-200 hover:underline"
+              >
+                Sistemobile Blue
+              </button>
+              {activeSection !== "buscar" && (
+                <>
+                  <span aria-hidden="true" className="text-slate-400">&gt;</span>
+                  <span className="font-bold text-slate-900 dark:text-white truncate">
+                    {NAV_ITEMS.find((i) => i.id === activeSection)?.label ||
+                      (activeSection === "studio"
+                        ? "Studio Apps"
+                        : activeSection === "aihub"
+                          ? "Hub IA y PDF"
+                          : activeSection === "aistudio"
+                            ? "AIStudio Móvil"
+                            : activeSection === "welft"
+                              ? "WELFT Privado"
+                              : activeSection)}
+                  </span>
+                </>
+              )}
+              {moreInfoOpen && (
+                <>
+                  <span aria-hidden="true" className="text-slate-400">&gt;</span>
+                  <span className="font-bold text-slate-900 dark:text-white">Información</span>
+                </>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  if (moreInfoOpen) {
+                    setMoreInfoOpen(false);
+                  } else if (activeSection !== "buscar") {
+                    handleNavigate("buscar");
+                  } else {
+                    setShowStartPage(true);
+                  }
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="px-2.5 py-1 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800 flex items-center gap-1"
+              >
+                <ArrowLeft className="w-3 h-3" />
+                <span>Atrás</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreInfoOpen(false);
+                  setShowStartPage(true);
+                  setActiveSection("buscar");
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="px-2.5 py-1 rounded-lg bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 font-semibold hover:opacity-90"
+              >
+                Inicio
+              </button>
+            </div>
+          </div>
+        </nav>
+      )}
+
+      {/* Distraction-Free Preview Bar when Vista Previa is active */}
+      {previewOpen && (
+        <div className="relative z-40 max-w-7xl w-full mx-auto px-4 md:px-6 pt-3">
+          <div className="rounded-2xl border border-sky-400/50 bg-slate-950 text-sky-100 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-lg text-xs">
+            <span className="flex items-center gap-2 font-semibold">
+              <Eye className="w-4 h-4 text-sky-400" />
+              Vista previa activa · Zoom {platformZoom}% · {incognitoMode ? "Skaner INC-cr" : "Sistemobile Blue INC"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setPreviewOpen(false)}
+              className="min-h-[32px] px-3 rounded-lg bg-sky-500 text-slate-950 font-semibold hover:bg-sky-400"
+            >
+              Salir de vista previa
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Main Responsive Workspace */}
-      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-6 py-6 md:py-8 pb-24 md:pb-12">
+      <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-3 sm:px-4 md:px-6 py-5 md:py-8 pb-24 md:pb-12">
+        {incognitoMode && incognitoLocked ? (
+          <section className="max-w-md mx-auto my-12 rounded-3xl border border-purple-500/40 bg-slate-950 p-8 text-center space-y-4 shadow-2xl">
+            <div className="w-12 h-12 rounded-2xl bg-purple-600/20 border border-purple-500/40 flex items-center justify-center mx-auto">
+              <Lock className="w-6 h-6 text-purple-400" />
+            </div>
+            <h2 className="text-xl font-bold text-white">Skaner INC-cr bloqueado</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">
+              Las ventanas de incógnito se bloquearon automáticamente al abandonar Skaner INC-cr. Desbloquea para continuar tu sesión privada.
+            </p>
+            <div className="flex flex-wrap justify-center gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setIncognitoLocked(false)}
+                className="min-h-[44px] px-5 py-2 rounded-xl bg-purple-600 text-white text-xs font-semibold hover:bg-purple-700 flex items-center gap-2"
+              >
+                <Unlock className="w-4 h-4" />
+                Desbloquear incógnito
+              </button>
+              <button
+                type="button"
+                onClick={handleCloseAllIncognito}
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-slate-700 text-slate-300 text-xs font-semibold hover:bg-slate-900"
+              >
+                Cerrar pestañas de incógnito
+              </button>
+            </div>
+          </section>
+        ) : moreInfoOpen ? (
+          <div className="space-y-6">
+            <div className="flex items-center justify-between gap-4">
+              <button
+                type="button"
+                onClick={() => {
+                  setMoreInfoOpen(false);
+                  window.scrollTo({ top: 0, behavior: "smooth" });
+                }}
+                className="min-h-[40px] px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-100 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors flex items-center gap-2"
+              >
+                <ArrowLeft className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                Volver
+              </button>
+              <span className="text-xs font-medium text-blue-600 dark:text-blue-400">
+                Información de Sistemobile Blue
+              </span>
+            </div>
+
+            <section className="rounded-3xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 md:p-10 shadow-sm space-y-6">
+              <div className="space-y-4">
+                <p className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                  Navegador y hub web · Búsqueda directa · Modo IA opcional · Revisión HTTPS
+                </p>
+                <h1 className="text-3xl md:text-4xl font-bold tracking-tight text-slate-900 dark:text-white text-balance leading-tight">
+                  Todo lo posible en la Web, desde Sistemobile Blue
+                </h1>
+                <p className="text-sm md:text-base text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+                  Busca con tu voz o texto, cambia al instante a Google Go para ahorrar datos en conexiones lentas y alterna resultados entre dos idiomas con un toque.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-2">
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                    <Zap className="w-4 h-4" />
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white">Google Go Ligero</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Con 12 MB de peso, ahorra espacio en tu teléfono y hasta 40% de datos móviles en redes lentas.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white">Privacidad transparente</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    El Modo Privado no guarda historial ni memoria local. En modo normal puedes borrar tu historial y memoria cuando quieras desde Seguridad.
+                  </p>
+                </div>
+
+                <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-5 space-y-1.5">
+                  <div className="flex items-center gap-2 text-blue-600 dark:text-blue-400">
+                    <Sparkles className="w-4 h-4" />
+                    <span className="text-sm font-semibold text-slate-900 dark:text-white">IA y Lectura en Voz Alta</span>
+                  </div>
+                  <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                    Escucha resultados palabra por palabra y gestiona tareas automáticamente desde Modo IA.
+                  </p>
+                </div>
+              </div>
+
+              <div className="rounded-2xl border border-blue-500/30 bg-slate-50 dark:bg-slate-950 p-5 space-y-1">
+                <p className="text-sm font-bold text-slate-900 dark:text-white">
+                  Tu compañero móvil definitivo para la IA. ¡Crea, gestiona y controla sobre la marcha!
+                </p>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  AIStudio sistemobile · Modo enfoque móvil, bloc de notas, portapapeles en un clic y memoria de sesión inteligente
+                </p>
+              </div>
+
+              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+                <span>
+                  Estado actual: {goMode ? "Google Go 12 MB · Ahorro 40% datos" : "Chrome Completo"} ·{" "}
+                  {enhancedProtection ? "Protección Mejorada activa" : "Protección Estándar"}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMoreInfoOpen(false);
+                    window.scrollTo({ top: 0, behavior: "smooth" });
+                  }}
+                  className="text-blue-600 dark:text-blue-400 font-semibold hover:underline"
+                >
+                  Regresar a la plataforma
+                </button>
+              </div>
+            </section>
+          </div>
+        ) : (
+          <>
         {activeSection === "buscar" && (
           <SearchGoView
             goMode={goMode}
@@ -1059,6 +1843,20 @@ export default function App() {
             onToggleActiveResultLanguage={handleToggleActiveResultLanguage}
             onNavigate={handleNavigate}
             enhancedProtection={enhancedProtection}
+            incognitoMode={incognitoMode}
+            onCloseAllIncognito={handleCloseAllIncognito}
+            blockThirdPartyCookiesIncognito={blockThirdPartyCookiesIncognito}
+            onToggleThirdPartyCookiesIncognito={() => setBlockThirdPartyCookiesIncognito((prev) => !prev)}
+            autoEngineAi={autoEngineAi}
+            selectedEngineLabel={
+              BROWSER_ENGINES_AI.find((e) => e.id === selectedEngineId)?.name ||
+              BROWSER_ENGINES_AI[0].name
+            }
+            onRecordHistory={(title, url) => recordHistoryAndRecent(title, "buscar", url)}
+            onAddFavorite={(title, url) => handleAddFavorite(title, url, "buscar")}
+            onSaveDownload={handleTriggerUniversalDownload}
+            matrixBg={matrixBg}
+            onChangeMatrixBg={setMatrixBg}
           />
         )}
 
@@ -1125,10 +1923,16 @@ export default function App() {
           </div>
         )}
 
-        {activeSection === "lens" && <LensView defaultLanguage={activeResultLanguage} />}
+        {activeSection === "lens" && (
+          <LensView defaultLanguage={activeResultLanguage} onClose={() => handleNavigate("buscar")} />
+        )}
 
         {activeSection === "traductor" && (
-          <TranslateView primaryLanguage={primaryLanguage} secondaryLanguage={secondaryLanguage} />
+          <TranslateView
+            primaryLanguage={primaryLanguage}
+            secondaryLanguage={secondaryLanguage}
+            onBack={() => handleNavigate("buscar")}
+          />
         )}
 
         {activeSection === "seguridad" && (
@@ -1138,6 +1942,14 @@ export default function App() {
             tabs={tabs}
             groups={groups}
             onOpenTabsDrawer={() => setTabsOpen(true)}
+            incognitoMode={incognitoMode}
+            historyEnabled={historyEnabled}
+            historyCount={historyEntries.length}
+            memoriesCount={memories.length}
+            onClearHistoryAndMemory={() => {
+              setHistoryEntries([]);
+              setMemories([]);
+            }}
           />
         )}
 
@@ -1174,6 +1986,8 @@ export default function App() {
             defaultLanguage={activeResultLanguage}
           />
         )}
+          </>
+        )}
       </main>
 
       {/* Quiet Footer */}
@@ -1181,41 +1995,13 @@ export default function App() {
         <footer className="relative z-10 hidden md:block border-t border-slate-200 dark:border-sky-400/25 bg-white dark:bg-slate-950/85 backdrop-blur-md">
           <div className="max-w-7xl mx-auto px-6 py-6 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 dark:text-slate-400">
             <p>
-              Sistemobile · Navegador y AI OS para Android con cifrado de extremo a extremo y sincronización en la nube.
+              Sistemobile Blue · Navegador y plataforma web con separación clara entre Modo Privado local y sincronización de cuenta.
             </p>
             <p>
               La disponibilidad varía según país e idioma. Verifica la precisión de las respuestas generadas por IA.
             </p>
           </div>
         </footer>
-      )}
-
-      {/* Mobile Fixed Thumb-Zone Bottom Navigation (hidden in aistudio so native AIStudio bottom bar takes over cleanly) */}
-      {activeSection !== "aistudio" && (
-        <nav
-          className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-14 bg-white/95 dark:bg-slate-950/90 backdrop-blur-md border-t border-slate-200 dark:border-sky-400/35 grid grid-cols-5 items-center"
-          aria-label="Navegación móvil"
-        >
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeSection === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleNavigate(item.id)}
-                className={`h-full flex flex-col items-center justify-center gap-0.5 transition-colors ${
-                  active
-                    ? "text-blue-600 dark:text-sky-400"
-                    : "text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                }`}
-              >
-                <Icon className="w-5 h-5" />
-                <span className="text-[11px] font-medium tracking-tight whitespace-nowrap">{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
       )}
 
       {sharedDrawersAndModals}

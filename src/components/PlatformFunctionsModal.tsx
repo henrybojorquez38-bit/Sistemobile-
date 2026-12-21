@@ -85,12 +85,12 @@ export function PlatformFunctionsModal({
   onMarkMessageRead,
 }: PlatformFunctionsModalProps) {
   const activeApp = apps.find((a) => a.id === activeAppId) || apps[0];
+  const [activeLine, setActiveLine] = useState<"line1" | "line2" | "line3" | "line4" | null>(null);
 
   // Line 1: New/Rename App & GitHub Sync
   const [newAppName, setNewAppName] = useState("");
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingName, setEditingName] = useState("");
-  const [ghToken, setGhToken] = useState("");
   const [ghRepo, setGhRepo] = useState(
     (activeApp?.githubRepo || activeApp?.name || "mi-app-sistemobile")
       .toLowerCase()
@@ -155,7 +155,6 @@ export function PlatformFunctionsModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          token: ghToken,
           repoName: ghRepo,
           description: activeApp.description,
           isPrivate: ghPrivate,
@@ -373,9 +372,68 @@ export function PlatformFunctionsModal({
           </div>
         </div>
 
-        {/* Scrollable 3-Line Platform Sections */}
+        {/* Scrollable Button Menu & Panels */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          {/* 4 Main Function Panel Buttons */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {[
+              {
+                id: "line1" as const,
+                label: "L.1 mis apps y GitHb",
+                icon: FolderGit2,
+              },
+              {
+                id: "line2" as const,
+                label: "Línea 2 · Sincronizar cuenta",
+                icon: Cloud,
+              },
+              {
+                id: "line3" as const,
+                label: "Diagnóstico",
+                icon: Bot,
+              },
+              {
+                id: "line4" as const,
+                label: "Notificación push y msndigital",
+                icon: Bell,
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              const isOpen = activeLine === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setActiveLine((prev) => (prev === item.id ? null : item.id))}
+                  aria-expanded={isOpen}
+                  className={`min-h-[60px] p-3.5 rounded-2xl border text-left transition-colors flex items-center justify-between gap-2.5 ${
+                    isOpen
+                      ? "border-blue-600 dark:border-sky-400 bg-blue-600 dark:bg-sky-500 text-white dark:text-slate-950 shadow-sm"
+                      : "border-slate-200 dark:border-sky-400/35 bg-slate-50 dark:bg-slate-900 text-slate-900 dark:text-white hover:border-blue-500 dark:hover:border-sky-400"
+                  }`}
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <Icon
+                      className={`w-4 h-4 shrink-0 ${
+                        isOpen ? "text-current" : "text-blue-600 dark:text-sky-400"
+                      }`}
+                    />
+                    <span className="text-xs font-bold leading-snug">{item.label}</span>
+                  </div>
+                  <span
+                    className={`text-[11px] font-medium shrink-0 ${
+                      isOpen ? "opacity-90" : "text-slate-500 dark:text-slate-400"
+                    }`}
+                  >
+                    {isOpen ? "Abierto" : "Abrir"}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
           {/* LÍNEA 1: MIS APPS + GITHUB */}
+          {activeLine === "line1" && (
           <section className="rounded-2xl border border-slate-200 dark:border-sky-400/30 bg-slate-50 dark:bg-slate-900/80 p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -386,6 +444,18 @@ export function PlatformFunctionsModal({
                   Aplicaciones creadas en tu estudio e inyección de repositorio
                 </h3>
               </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setActiveLine(null)}
+                  aria-label="Cerrar Línea 1"
+                  className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
 
               <form
                 onSubmit={(e) => {
@@ -401,7 +471,7 @@ export function PlatformFunctionsModal({
                   value={newAppName}
                   onChange={(e) => setNewAppName(e.target.value)}
                   placeholder="Nueva app..."
-                  className="min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
+                  className="flex-1 min-h-[40px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-xs text-slate-900 dark:text-white"
                 />
                 <button
                   type="submit"
@@ -411,7 +481,6 @@ export function PlatformFunctionsModal({
                   Crear app
                 </button>
               </form>
-            </div>
 
             {/* Apps Grid */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -514,25 +583,22 @@ export function PlatformFunctionsModal({
                 </label>
               </div>
 
+              <div className="rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50 dark:bg-amber-950/40 px-3 py-2 text-[11px] text-amber-900 dark:text-amber-100 leading-relaxed">
+                <strong>Seguridad:</strong> nunca pegues tokens PAT ni claves dentro de la app. La sincronización con GitHub utiliza únicamente la variable de entorno segura <code className="font-mono">GITHUB_TOKEN</code> en el servidor.
+              </div>
+
               <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
-                <input
-                  type="password"
-                  value={ghToken}
-                  onChange={(e) => setGhToken(e.target.value)}
-                  placeholder="GitHub Personal Access Token (alcance repo)"
-                  className="sm:col-span-5 min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white"
-                />
                 <input
                   type="text"
                   value={ghRepo}
                   onChange={(e) => setGhRepo(e.target.value)}
                   placeholder="nombre-del-repositorio"
-                  className="sm:col-span-4 min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white"
+                  className="sm:col-span-8 min-h-[42px] px-3 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-mono text-slate-900 dark:text-white"
                 />
                 <button
                   type="submit"
                   disabled={ghLoading}
-                  className="sm:col-span-3 min-h-[42px] px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
+                  className="sm:col-span-4 min-h-[42px] px-4 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 disabled:opacity-60 transition-colors flex items-center justify-center gap-1.5 whitespace-nowrap"
                 >
                   {ghLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderGit2 className="w-3.5 h-3.5" />}
                   Vincular y Subir
@@ -557,8 +623,10 @@ export function PlatformFunctionsModal({
               )}
             </form>
           </section>
+          )}
 
           {/* LÍNEA 2: ACCESO A CUENTA DE GOOGLE */}
+          {activeLine === "line2" && (
           <section className="rounded-2xl border border-slate-200 dark:border-sky-400/30 bg-slate-50 dark:bg-slate-900/80 p-5 space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="space-y-1">
@@ -573,51 +641,61 @@ export function PlatformFunctionsModal({
                 </p>
               </div>
 
-              {user ? (
-                <div className="flex items-center gap-3">
-                  <div className="flex items-center gap-2.5">
-                    {user.photoURL ? (
-                      <img
-                        src={user.photoURL}
-                        alt={user.displayName || "Usuario Google"}
-                        referrerPolicy="no-referrer"
-                        className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-sky-400/50"
-                      />
-                    ) : (
-                      <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold">
-                        {(user.displayName || user.email || "U").slice(0, 1).toUpperCase()}
+              <div className="flex flex-wrap items-center gap-2">
+                {user ? (
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-2.5">
+                      {user.photoURL ? (
+                        <img
+                          src={user.photoURL}
+                          alt={user.displayName || "Usuario Google"}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-sky-400/50"
+                        />
+                      ) : (
+                        <div className="w-9 h-9 rounded-full bg-blue-600 text-white flex items-center justify-center text-xs font-bold">
+                          {(user.displayName || user.email || "U").slice(0, 1).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="text-left">
+                        <p className="text-xs font-semibold text-slate-900 dark:text-white">
+                          {user.displayName || "Cuenta Google"}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
+                          <Cloud className="w-3 h-3 text-emerald-500" />
+                          {user.email}
+                        </p>
                       </div>
-                    )}
-                    <div className="text-left">
-                      <p className="text-xs font-semibold text-slate-900 dark:text-white">
-                        {user.displayName || "Cuenta Google"}
-                      </p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1">
-                        <Cloud className="w-3 h-3 text-emerald-500" />
-                        {user.email}
-                      </p>
                     </div>
+                    <button
+                      type="button"
+                      onClick={onSignOutGoogle}
+                      className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    >
+                      <LogOut className="w-3.5 h-3.5" />
+                      Salir
+                    </button>
                   </div>
+                ) : (
                   <button
                     type="button"
-                    onClick={onSignOutGoogle}
-                    className="min-h-[42px] px-3.5 py-2 rounded-xl border border-slate-300 dark:border-slate-700 text-xs font-semibold text-slate-700 dark:text-slate-200 hover:bg-white dark:hover:bg-slate-800 flex items-center gap-1.5 whitespace-nowrap shrink-0"
+                    disabled={authLoading}
+                    onClick={onSignInGoogle}
+                    className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity flex items-center gap-2 whitespace-nowrap shrink-0"
                   >
-                    <LogOut className="w-3.5 h-3.5" />
-                    Salir
+                    {authLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
+                    Acceder con Cuenta de Google
                   </button>
-                </div>
-              ) : (
+                )}
                 <button
                   type="button"
-                  disabled={authLoading}
-                  onClick={onSignInGoogle}
-                  className="min-h-[44px] px-5 py-2 rounded-xl bg-slate-900 dark:bg-sky-500 text-white dark:text-slate-950 text-xs font-semibold hover:opacity-90 disabled:opacity-60 transition-opacity flex items-center gap-2 whitespace-nowrap shrink-0"
+                  onClick={() => setActiveLine(null)}
+                  aria-label="Cerrar Línea 2"
+                  className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 shrink-0"
                 >
-                  {authLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <LogIn className="w-4 h-4" />}
-                  Acceder con Cuenta de Google
+                  <X className="w-4 h-4" />
                 </button>
-              )}
+              </div>
             </div>
 
             {authError && (
@@ -627,20 +705,32 @@ export function PlatformFunctionsModal({
               </p>
             )}
           </section>
+          )}
 
           {/* LÍNEA 3: CHATBOT DE DIAGNÓSTICO Y RESTAURACIÓN DE SISTEMA Y DISEÑO */}
+          {activeLine === "line3" && (
           <section className="rounded-2xl border border-slate-200 dark:border-sky-400/30 bg-slate-50 dark:bg-slate-900/80 p-5 space-y-4">
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-blue-600 dark:text-sky-400">
-                Línea 3 · Chatbot de Diagnóstico y Restauración
-              </p>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Bot className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                Detector de errores del sistema, faltantes y archivo de restauración
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-300">
-                Inspecciona el código de «{activeApp?.name}», detalla qué falta para que sirva adecuadamente y genera un archivo completo para copiar, pegar o restablecer el diseño.
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-blue-600 dark:text-sky-400">
+                  Línea 3 · Chatbot de Diagnóstico y Restauración
+                </p>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                  Detector de errores del sistema, faltantes y archivo de restauración
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300">
+                  Inspecciona el código de «{activeApp?.name}», detalla qué falta para que sirva adecuadamente y genera un archivo completo para copiar, pegar o restablecer el diseño.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLine(null)}
+                aria-label="Cerrar Línea 3"
+                className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <form onSubmit={handleDiagnose} className="flex flex-col sm:flex-row gap-2">
@@ -757,20 +847,32 @@ export function PlatformFunctionsModal({
               </div>
             )}
           </section>
+          )}
 
           {/* LÍNEA 4: NOTIFICACIONES PUSH (MESSAGING) & MSNCORREODIGITAL + SOPORTE IA */}
+          {activeLine === "line4" && (
           <section className="rounded-2xl border border-slate-200 dark:border-sky-400/30 bg-slate-50 dark:bg-slate-900/80 p-5 space-y-4">
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-blue-600 dark:text-sky-400">
-                Línea 4 · Notificaciones Push (Firebase Messaging) y msncorreodigital
-              </p>
-              <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
-                <Bell className="w-4 h-4 text-blue-600 dark:text-sky-400" />
-                Suscripción a alertas de seguridad, actualizaciones en la nube y soporte IA
-              </h3>
-              <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                Conecta tu cuenta oficial del ecosistema (titular <span className="font-mono">msn@msn.com</span> · creador <span className="font-mono">skner18@gmail.com</span>) con soporte técnico inteligente en <span className="font-mono">soportedigital@msndigital.com</span>.
-              </p>
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1">
+                <p className="text-xs font-semibold text-blue-600 dark:text-sky-400">
+                  Línea 4 · Notificaciones Push (Firebase Messaging) y msncorreodigital
+                </p>
+                <h3 className="text-base font-bold text-slate-900 dark:text-white flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-blue-600 dark:text-sky-400" />
+                  Suscripción a alertas de seguridad, actualizaciones en la nube y soporte IA
+                </h3>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  Conecta tu cuenta oficial del ecosistema (titular <span className="font-mono">msn@msn.com</span> · creador <span className="font-mono">skner18@gmail.com</span>) con soporte técnico inteligente en <span className="font-mono">soportedigital@msndigital.com</span>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setActiveLine(null)}
+                aria-label="Cerrar Línea 4"
+                className="min-h-[38px] min-w-[38px] rounded-xl border border-slate-200 dark:border-slate-700 flex items-center justify-center text-slate-600 dark:text-slate-300 hover:bg-white dark:hover:bg-slate-800 shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
             </div>
 
             <form
@@ -865,6 +967,7 @@ export function PlatformFunctionsModal({
               ))}
             </div>
           </section>
+          )}
         </div>
       </div>
     </div>

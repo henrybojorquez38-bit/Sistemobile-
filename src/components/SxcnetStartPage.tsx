@@ -31,6 +31,8 @@ import {
   Smartphone,
   Sparkles,
   Trash2,
+  Volume2,
+  VolumeX,
   Wallet,
   Wrench,
   X,
@@ -48,8 +50,25 @@ import {
   WWBOOK_I18N,
   WWBOOK_STYLES,
 } from "../data/wwbookConfig";
-import { MuseMessage, NavSection, SearchResponseData, WebExploreResult } from "../types";
+import { User } from "firebase/auth";
+import { MuseMessage, NavSection, SearchResponseData, StudioMinomusSession, WebExploreResult } from "../types";
+import {
+  STUDIO_SUBSCRIPTION_URL,
+  StudioMinomusAccessModal,
+  StudioMinomusConfirmPayload,
+  StudioMinomusLoginPayload,
+  StudioMinomusSettingsCard,
+} from "./StudioMinomusModals";
+import { CommercialVideoCard } from "./CommercialVideoCard";
 import { WelftIncognitoStudioView } from "./WelftIncognitoStudioView";
+import {
+  WebSearchEngine,
+  buildWebSearchUrl,
+  classifySearchInput,
+  formatShortAiError,
+  openExternalInNewTab,
+} from "../utils/urlSearch";
+import { matchesDoorQuery } from "../utils/doorSynonyms";
 
 interface SxcnetStartPageProps {
   darkMode: boolean;
@@ -59,6 +78,14 @@ interface SxcnetStartPageProps {
   onOpenTabsDrawer: () => void;
   language: string;
   tabsCount: number;
+  user: User | null;
+  authLoading: boolean;
+  onSignInGoogle: () => void;
+  studioMinomusSession: StudioMinomusSession | null;
+  onLoginStudioMinomus: (payload: StudioMinomusLoginPayload) => Promise<void>;
+  onConfirmStudioMinomusSettings: (payload: StudioMinomusConfirmPayload) => Promise<void>;
+  onLogoutStudioMinomus: () => Promise<void>;
+  onOpenAjustesDrawer: (focusStudioMinomus?: boolean) => void;
 }
 
 interface SpeechRecognitionInstance {
@@ -78,6 +105,8 @@ interface SearchableDoor {
   sectionId: HomeSectionId;
   sectionLabelEs: string;
   sectionLabelEn: string;
+  tagEs: string;
+  tagEn: string;
   keywords: string;
   url?: string;
   pending?: boolean;
@@ -90,6 +119,7 @@ const START_HERO_IMAGE =
 const WELFT_HERO_IMAGE = "/assets/aistudio/1000012098_20_p69w_40306d36.jpg";
 const MUSE_MEMORY_PDF = "/assets/aistudio/MEMORY_8264974e.pdf";
 const MUSE_SOUL_PDF = "/assets/aistudio/SOUL_fa33a030.pdf";
+const DUO_HERO_VIDEO_SRC = "/assets/aistudio/05eeb4f818f282d5a2ece4a0d75c53de_73b9b7b9.mp4";
 
 const STYLE_STORAGE_KEY = "sm_wwbook_style_v1";
 const LANG_STORAGE_KEY = "sm_wwbook_lang_v1";
@@ -131,12 +161,6 @@ function readLocalString<T extends string>(key: string, allowed: readonly T[], f
   }
 }
 
-function looksLikeDomainOrUrl(input: string): boolean {
-  const trimmed = input.trim();
-  if (!trimmed || /\s/.test(trimmed)) return false;
-  return /^https?:\/\//i.test(trimmed) || /^[a-zA-Z0-9-]+\.[a-zA-Z]{2,}(\/.*)?$/.test(trimmed);
-}
-
 const SECTION_ICONS: Record<HomeSectionId, typeof Server> = {
   nodes: Server,
   browsers: Compass,
@@ -156,11 +180,21 @@ export function SxcnetStartPage({
   onOpenTabsDrawer,
   language,
   tabsCount,
+  user,
+  authLoading,
+  onSignInGoogle,
+  studioMinomusSession,
+  onLoginStudioMinomus,
+  onConfirmStudioMinomusSettings,
+  onLogoutStudioMinomus,
+  onOpenAjustesDrawer,
 }: SxcnetStartPageProps) {
   // Navigation inside Clean Home: null = Clean Home, otherwise opens ONLY that section
   const [activeHomeSection, setActiveHomeSection] = useState<HomeSectionId | null>(null);
+  const [showMainSectionsHub, setShowMainSectionsHub] = useState(false);
   const [showBotAirport, setShowBotAirport] = useState(false);
   const [showWelftStudio, setShowWelftStudio] = useState(false);
+  const [studioMinomusInfoOpen, setStudioMinomusInfoOpen] = useState(false);
 
   // Persisted 8-style theme & ES/EN UI language
   const [styleId, setStyleId] = useState<StyleThemeId>(() =>
@@ -187,6 +221,25 @@ export function SxcnetStartPage({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [searchResult, setSearchResult] = useState<SearchResponseData | null>(null);
   const [lastSearchedQuery, setLastSearchedQuery] = useState("");
+  const [webSearchEngine, setWebSearchEngine] = useState<WebSearchEngine>(() =>
+    readLocalString<WebSearchEngine>("sm_web_search_engine_v1", ["duckduckgo", "google"], "duckduckgo")
+  );
+  const [directActionNotice, setDirectActionNotice] = useState<{
+    kind: "url" | "web";
+    label: string;
+    url: string;
+    altUrl?: string;
+    altEngine?: WebSearchEngine;
+    query?: string;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("sm_web_search_engine_v1", webSearchEngine);
+    } catch {
+      // Ignore storage errors
+    }
+  }, [webSearchEngine]);
 
   // Quick Real AI Consultation Panel State (server-side /api/ai-mode)
   const [aiChatOpen, setAiChatOpen] = useState(false);
@@ -210,11 +263,86 @@ export function SxcnetStartPage({
   const [webExploreError, setWebExploreError] = useState<string | null>(null);
   const [directUrlInput, setDirectUrlInput] = useState("https://sxcaner.company");
 
-  // Voice Input State
+  // Voice Input State (always OFF by default; asks confirmation before browser prompt)
   const [listening, setListening] = useState(false);
+  const [micConsentOpen, setMicConsentOpen] = useState(false);
   const [voiceNote, setVoiceNote] = useState<string | null>(null);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const duoVideoRef = useRef<HTMLVideoElement | null>(null);
+  const [duoAudioOn, setDuoAudioOn] = useState(false);
+  const [duoPlaying, setDuoPlaying] = useState(true);
+  const [duoVolume, setDuoVolume] = useState(0.7);
+
+  useEffect(() => {
+    const isCleanHome =
+      activeHomeSection === null && !showMainSectionsHub && !showBotAirport && !showWelftStudio;
+    if (!isCleanHome) return;
+    const video = duoVideoRef.current;
+    if (!video) return;
+
+    // Never autoplay with sound: always start muted
+    video.muted = true;
+    video.volume = duoVolume;
+    setDuoAudioOn(false);
+    void video.play().then(
+      () => setDuoPlaying(true),
+      () => setDuoPlaying(false)
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeHomeSection, showMainSectionsHub, showBotAirport, showWelftStudio]);
+
+  const handleTurnOnDuoAudio = () => {
+    const video = duoVideoRef.current;
+    if (!video) return;
+    video.muted = false;
+    video.volume = duoVolume > 0 ? duoVolume : 0.7;
+    if (duoVolume === 0) setDuoVolume(0.7);
+    setDuoAudioOn(true);
+    void video.play().then(
+      () => setDuoPlaying(true),
+      () => {
+        // Ignore play rejection if browser blocks playback
+      }
+    );
+  };
+
+  const handleTurnOffDuoAudio = () => {
+    const video = duoVideoRef.current;
+    if (!video) return;
+    video.muted = true;
+    setDuoAudioOn(false);
+  };
+
+  const handleChangeDuoVolume = (nextVol: number) => {
+    const clamped = Math.max(0, Math.min(1, nextVol));
+    setDuoVolume(clamped);
+    const video = duoVideoRef.current;
+    if (!video) return;
+    video.volume = clamped;
+    if (clamped === 0) {
+      video.muted = true;
+      setDuoAudioOn(false);
+    } else if (!duoAudioOn) {
+      video.muted = false;
+      setDuoAudioOn(true);
+      void video.play().catch(() => {});
+    }
+  };
+
+  const handleToggleDuoPlay = () => {
+    const video = duoVideoRef.current;
+    if (!video) return;
+    if (video.paused) {
+      void video.play().then(
+        () => setDuoPlaying(true),
+        () => setDuoPlaying(false)
+      );
+    } else {
+      video.pause();
+      setDuoPlaying(false);
+    }
+  };
 
   // Musa (Minomus✹) Engine State — ga-meta@muse.ai (henrybojorquez24@gmail.com)
   const [museMessages, setMuseMessages] = useState<MuseMessage[]>(() =>
@@ -289,6 +417,7 @@ export function SxcnetStartPage({
   const openSection = (sectionId: HomeSectionId) => {
     setShowBotAirport(false);
     setShowWelftStudio(false);
+    setShowMainSectionsHub(false);
     setActiveHomeSection(sectionId);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -296,6 +425,7 @@ export function SxcnetStartPage({
   const returnHome = () => {
     setShowBotAirport(false);
     setShowWelftStudio(false);
+    setShowMainSectionsHub(false);
     setActiveHomeSection(null);
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
@@ -354,8 +484,11 @@ export function SxcnetStartPage({
           useSearch: true,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Musa (ga-meta@muse.ai) no pudo responder.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const rawErr = typeof data?.error === "string" ? data.error : "";
+        throw new Error(formatShortAiError(rawErr, res.status, uiLang));
+      }
 
       const modelMsg: MuseMessage = {
         id: `mu_${Date.now()}_m`,
@@ -367,7 +500,8 @@ export function SxcnetStartPage({
       };
       setMuseMessages((prev) => [...prev, modelMsg]);
     } catch (err) {
-      setMuseError(err instanceof Error ? err.message : "Error de conexión con Musa.");
+      const msg = err instanceof Error ? err.message : "";
+      setMuseError(formatShortAiError(msg, undefined, uiLang));
     } finally {
       setMuseLoading(false);
     }
@@ -387,36 +521,34 @@ export function SxcnetStartPage({
 
     setQuery(trimmed);
     setLastSearchedQuery(trimmed);
-    setSearching(true);
     setSearchError(null);
+    setSearchResult(null);
 
-    if (looksLikeDomainOrUrl(trimmed)) {
-      void inspectPublicUrl(trimmed);
-    } else {
-      setWebExploreResult(null);
-      setWebExploreError(null);
-    }
-
-    try {
-      const res = await fetch("/api/search", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          query: trimmed,
-          goMode: false,
-          language: uiLang === "en" ? "Inglés" : language,
-          searchTab: targetTab,
-          region,
-        }),
+    const classified = classifySearchInput(trimmed);
+    if (classified.kind === "url") {
+      // Open direct URL in a new tab without touching AI or backend endpoints
+      openExternalInNewTab(classified.value);
+      setDirectActionNotice({
+        kind: "url",
+        label: classified.value,
+        url: classified.value,
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "No se pudo realizar la búsqueda.");
-      setSearchResult(data as SearchResponseData);
-    } catch (err) {
-      setSearchError(err instanceof Error ? err.message : "Error de conexión al buscar en la web.");
-    } finally {
-      setSearching(false);
+      return;
     }
+
+    // Normal keyword search: open DuckDuckGo or Google directly without AI
+    const primaryUrl = buildWebSearchUrl(classified.value, webSearchEngine, targetTab);
+    const altEngine: WebSearchEngine = webSearchEngine === "duckduckgo" ? "google" : "duckduckgo";
+    const altUrl = buildWebSearchUrl(classified.value, altEngine, targetTab);
+    openExternalInNewTab(primaryUrl);
+    setDirectActionNotice({
+      kind: "web",
+      label: classified.value,
+      url: primaryUrl,
+      altUrl,
+      altEngine,
+      query: classified.value,
+    });
   };
 
   const sendToQuickAi = async (rawPrompt: string) => {
@@ -449,12 +581,7 @@ export function SxcnetStartPage({
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
         const rawErr = typeof data?.error === "string" ? data.error : "";
-        // Keep the error honest without asking for API keys or paid billing in UI
-        const sanitized =
-          rawErr && !/facturaci|secrets|clave|api_key|api key/i.test(rawErr)
-            ? rawErr
-            : t.askAiUnavailableError;
-        setAiChatError(sanitized);
+        setAiChatError(formatShortAiError(rawErr, res.status, uiLang));
         return;
       }
 
@@ -482,6 +609,8 @@ export function SxcnetStartPage({
   };
 
   const handleOpenAskAi = () => {
+    setShowMainSectionsHub(false);
+    setActiveHomeSection(null);
     setAiChatOpen(true);
     setAiChatError(null);
     if (trimmedQuery) {
@@ -491,7 +620,7 @@ export function SxcnetStartPage({
     }
   };
 
-  const handleVoiceSearch = () => {
+  const startVoiceRecognition = () => {
     setVoiceNote(null);
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionInstance;
@@ -505,12 +634,6 @@ export function SxcnetStartPage({
           ? "Voice dictation is not available in this browser."
           : "El dictado por voz no está disponible en este navegador."
       );
-      return;
-    }
-
-    if (listening && recognitionRef.current) {
-      recognitionRef.current.stop();
-      setListening(false);
       return;
     }
 
@@ -544,7 +667,17 @@ export function SxcnetStartPage({
     recognition.start();
   };
 
-  // Unified Searchable Doors Registry across ALL 8 sections (single source for live search filter)
+  const handleVoiceSearch = () => {
+    setVoiceNote(null);
+    if (listening && recognitionRef.current) {
+      recognitionRef.current.stop();
+      setListening(false);
+      return;
+    }
+    setMicConsentOpen((prev) => !prev);
+  };
+
+  // Unified Searchable Doors Registry across ALL 8 sections (one canonical entry per function)
   const allSearchableDoors = useMemo<SearchableDoor[]>(() => {
     const list: SearchableDoor[] = [];
 
@@ -556,7 +689,9 @@ export function SxcnetStartPage({
         sectionId: "nodes",
         sectionLabelEs: "Nodos del ecosistema",
         sectionLabelEn: "Ecosystem Nodes",
-        keywords: `${node.name} ${node.descEs} ${node.descEn} ${node.url || "pendiente"}`,
+        tagEs: node.url ? "Externo" : "Pendiente",
+        tagEn: node.url ? "External" : "Pending",
+        keywords: `${node.name} ${node.descEs} ${node.descEn} ${node.url || "pendiente"} sistemobile blue`,
         url: node.url,
         pending: !node.url,
         onSelectInternal: !node.url ? () => openSection("nodes") : undefined,
@@ -571,17 +706,21 @@ export function SxcnetStartPage({
         sectionId: "browsers",
         sectionLabelEs: "Navegadores",
         sectionLabelEn: "Browsers",
-        keywords: `${browser.name} ${browser.descEs} ${browser.descEn} ${browser.url}`,
+        tagEs: browser.tagEs,
+        tagEn: browser.tagEn,
+        keywords: `${browser.name} ${browser.descEs} ${browser.descEn} ${browser.tagEs} ${browser.url}`,
         url: browser.url,
       });
     }
     list.push({
       id: "browser-incognito-sxwelft",
-      name: "Incógnito SXwelft · SkanerAI Incógnito WELFT Browser Studio",
+      name: "Incógnito SXwelft · SkanerAI WELFT",
       sectionId: "browsers",
       sectionLabelEs: "Navegadores",
       sectionLabelEn: "Browsers",
-      keywords: "incognito sxwelft welft skanerai browser studio privado demo",
+      tagEs: "Interno · Privado",
+      tagEn: "Internal · Private",
+      keywords: "incognito sxwelft welft skanerai browser studio privado demo interno visor",
       demo: true,
       onSelectInternal: () => {
         setActiveHomeSection("browsers");
@@ -590,15 +729,34 @@ export function SxcnetStartPage({
       },
     });
 
-    // c) Studios
+    // c) Studios (Studio Minomus canonical single entry: opens details, NEVER opens payment automatically)
     for (const studio of STUDIO_DOORS) {
+      if (studio.id === "studio-minomus") {
+        list.push({
+          id: "studio-studio-minomus",
+          name: "Studio Minomus ★",
+          sectionId: "studios",
+          sectionLabelEs: "Studios",
+          sectionLabelEn: "Studios",
+          tagEs: "Suscripción · Externo",
+          tagEn: "Subscription · External",
+          keywords: "studio minomus estudio suscripcion mercado pago mpago skaner sistemobile blue google informacion acceso",
+          onSelectInternal: () => {
+            openSection("studios");
+            setStudioMinomusInfoOpen(true);
+          },
+        });
+        continue;
+      }
       list.push({
         id: `studio-${studio.id}`,
         name: studio.name,
         sectionId: "studios",
         sectionLabelEs: "Studios",
         sectionLabelEn: "Studios",
-        keywords: `${studio.name} ${studio.descEs} ${studio.descEn} ${studio.tagEs} ${studio.secondaryTagEs || ""} ${studio.url}`,
+        tagEs: studio.tagEs,
+        tagEn: studio.tagEn,
+        keywords: `${studio.name} ${studio.descEs} ${studio.descEn} ${studio.tagEs} ${studio.secondaryTagEs || ""} estudio ${studio.url}`,
         url: studio.url,
       });
     }
@@ -610,16 +768,20 @@ export function SxcnetStartPage({
       sectionId: "bots",
       sectionLabelEs: "Aeropuerto de bots",
       sectionLabelEn: "Bot Airport",
-      keywords: "aeropuerto de bots sistemobile dc nube de datos sxcaner bot airport",
+      tagEs: "Externo",
+      tagEn: "External",
+      keywords: "aeropuerto de bots sistemobile blue dc nube de datos sxcaner bot airport",
       url: BOT_AIRPORT_DOOR.url,
     });
     list.push({
       id: "bot-catalog-internal",
-      name: "Aeropuerto de bots SXcaner (Catálogo interno)",
+      name: "Catálogo de bots SXcaner",
       sectionId: "bots",
       sectionLabelEs: "Aeropuerto de bots",
       sectionLabelEn: "Bot Airport",
-      keywords: "catalogo bots chatld sai herramientas demo real",
+      tagEs: "Interno",
+      tagEn: "Internal",
+      keywords: "catalogo bots chatld sai herramientas demo real pendiente",
       onSelectInternal: () => {
         setActiveHomeSection("bots");
         setShowBotAirport(true);
@@ -634,6 +796,8 @@ export function SxcnetStartPage({
       sectionId: "wallet",
       sectionLabelEs: "Billetera",
       sectionLabelEn: "Wallet",
+      tagEs: "Interno · DEMO",
+      tagEn: "Internal · DEMO",
       keywords: "billetera scaner demo wallet saldo estadisticas diarias",
       demo: true,
       onSelectInternal: () => openSection("wallet"),
@@ -644,11 +808,13 @@ export function SxcnetStartPage({
       sectionId: "wallet",
       sectionLabelEs: "Billetera",
       sectionLabelEn: "Wallet",
-      keywords: "suscripcion cuenta msn notificaciones plan",
+      tagEs: "Interno",
+      tagEn: "Internal",
+      keywords: "suscripcion cuenta msn notificaciones plan funciones",
       onSelectInternal: () => onOpenPlatformFunctions(),
     });
 
-    // f) Herramientas
+    // f) Herramientas (canonical single door per module: Modo IA, Lens, Seguridad, etc.)
     for (const tool of PLATFORM_TOOL_DOORS) {
       list.push({
         id: tool.id,
@@ -656,7 +822,9 @@ export function SxcnetStartPage({
         sectionId: "tools",
         sectionLabelEs: "Herramientas",
         sectionLabelEn: "Tools",
-        keywords: `${tool.nameEs} ${tool.nameEn} ${tool.descEs} ${tool.descEn}`,
+        tagEs: tool.kindEs,
+        tagEn: tool.kindEn,
+        keywords: `${tool.nameEs} ${tool.nameEn} ${tool.descEs} ${tool.descEn} ${tool.kindEs} ${tool.kindEn} sistemobile blue`,
         onSelectInternal: () => onEnterPlatform(tool.navSection),
       });
     }
@@ -666,7 +834,9 @@ export function SxcnetStartPage({
       sectionId: "tools",
       sectionLabelEs: "Herramientas",
       sectionLabelEn: "Tools",
-      keywords: "acceso abierto servidores publicos consultar web wikipedia arxiv github",
+      tagEs: "Interno",
+      tagEn: "Internal",
+      keywords: "acceso abierto servidores publicos consultar web wikipedia arxiv github proxy",
       onSelectInternal: () => openSection("tools"),
     });
     list.push({
@@ -675,6 +845,8 @@ export function SxcnetStartPage({
       sectionId: "tools",
       sectionLabelEs: "Herramientas",
       sectionLabelEn: "Tools",
+      tagEs: "Externo",
+      tagEn: "External",
       keywords: "sxcaner.company https://sxcaner.company web oficial",
       url: "https://sxcaner.company",
     });
@@ -684,6 +856,8 @@ export function SxcnetStartPage({
       sectionId: "tools",
       sectionLabelEs: "Herramientas",
       sectionLabelEn: "Tools",
+      tagEs: "Interno",
+      tagEn: "Internal",
       keywords: "tendencias busquedas trending",
       onSelectInternal: () => openSection("tools"),
     });
@@ -695,7 +869,9 @@ export function SxcnetStartPage({
       sectionId: "musa",
       sectionLabelEs: "Musa / Minomus",
       sectionLabelEn: "Musa / Minomus",
-      keywords: "musa minomus memoria pdf alma pdf chat nota rapida ga-meta",
+      tagEs: "Interno · IA",
+      tagEn: "Internal · AI",
+      keywords: "musa minomus memoria pdf alma pdf chat nota rapida ga-meta nube privada ia",
       onSelectInternal: () => openSection("musa"),
     });
 
@@ -706,7 +882,9 @@ export function SxcnetStartPage({
       sectionId: "settings",
       sectionLabelEs: "Ajustes",
       sectionLabelEn: "Settings",
-      keywords: "ajustes settings estilos themes idioma es en oscuro mexico configuracion privacidad",
+      tagEs: "Interno",
+      tagEn: "Internal",
+      keywords: "ajustes settings estilos themes idioma es en oscuro mexico configuracion privacidad sistemobile blue",
       onSelectInternal: () => openSection("settings"),
     });
 
@@ -714,10 +892,13 @@ export function SxcnetStartPage({
   }, [onEnterPlatform, onOpenPlatformFunctions, uiLang]);
 
   const liveSearchMatches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     if (!q) return [];
-    return allSearchableDoors.filter(
-      (door) => door.name.toLowerCase().includes(q) || door.keywords.toLowerCase().includes(q)
+    return allSearchableDoors.filter((door) =>
+      matchesDoorQuery(
+        `${door.name} ${door.sectionLabelEs} ${door.sectionLabelEn} ${door.tagEs} ${door.tagEn} ${door.keywords}`,
+        q
+      )
     );
   }, [allSearchableDoors, query]);
 
@@ -754,7 +935,7 @@ export function SxcnetStartPage({
 
   return (
     <div className={`relative min-h-screen flex flex-col overflow-x-hidden transition-colors duration-200 ${theme.rootBgClass}`}>
-      {/* Dynamic Style Backdrop */}
+      {/* Dynamic Style Backdrop (Existing image + layered background video visible behind navigation bar) */}
       <div className="fixed inset-0 z-0 pointer-events-none select-none overflow-hidden">
         <img
           src={START_HERO_IMAGE}
@@ -762,7 +943,19 @@ export function SxcnetStartPage({
           aria-hidden="true"
           className={`w-full h-full object-cover object-center scale-105 blur-[2px] transition-all duration-300 ${theme.backdropImageOpacityClass}`}
         />
-        <div className={`absolute inset-0 transition-colors duration-300 ${theme.backdropOverlayClass}`} />
+        <video
+          autoPlay
+          loop
+          muted
+          playsInline
+          preload="auto"
+          aria-hidden="true"
+          className="absolute inset-0 w-full h-full object-cover object-top opacity-45 mix-blend-screen"
+        >
+          <source src="/assets/aistudio/ambient_bg.webm" type="video/webm" />
+          <source src="/assets/aistudio/ambient_bg.mp4" type="video/mp4" />
+        </video>
+        <div className={`absolute inset-0 opacity-75 transition-colors duration-300 ${theme.backdropOverlayClass}`} />
       </div>
 
       {/* Hamburger Slide-Out Menu Drawer */}
@@ -775,8 +968,8 @@ export function SxcnetStartPage({
             <div className="space-y-5">
               <div className={`flex items-center justify-between border-b pb-3 ${theme.borderClass}`}>
                 <div>
-                  <p className={`text-base font-bold ${theme.textPrimaryClass}`}>Sistemobile</p>
-                  <p className={`text-xs ${theme.textSecondaryClass}`}>WWBookscaner Modo IA</p>
+                  <p className={`text-base font-bold ${theme.textPrimaryClass}`}>Sistemobile Blue</p>
+                  <p className={`text-xs ${theme.textSecondaryClass}`}>Ecosistema SXcaner</p>
                 </div>
                 <button
                   type="button"
@@ -865,33 +1058,37 @@ export function SxcnetStartPage({
         </div>
       )}
 
-      {/* Clean Top Bar: Hamburger + Brand on Left, 🌐 ES/EN + Acceder on Right */}
-      <header className={`relative z-20 border-b backdrop-blur-md transition-colors ${theme.headerClass}`}>
-        <div className="max-w-5xl mx-auto px-4 md:px-6 h-14 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Clean Top Bar: Hamburger + Brand on Left, 🌐 ES/EN + Acceder INC & Secciones principales on Right */}
+      <header
+        className={`relative z-30 border-b backdrop-blur-md transition-colors ${theme.borderClass} ${
+          theme.isLight ? "bg-white/70" : "bg-slate-950/60"
+        }`}
+      >
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 md:px-6 min-h-14 py-2 flex flex-wrap items-center justify-between gap-2.5">
+          <div className="flex items-center gap-2 min-w-0">
             <button
               type="button"
               onClick={() => setMenuOpen(true)}
               aria-label="Abrir menú principal"
-              className={`min-h-[44px] min-w-[44px] rounded-xl flex items-center justify-center transition-colors ${theme.textAccentClass}`}
+              className={`min-h-[42px] min-w-[42px] rounded-xl flex items-center justify-center transition-colors shrink-0 ${theme.textAccentClass}`}
             >
               <Menu className="w-5 h-5" />
             </button>
             <button
               type="button"
               onClick={returnHome}
-              className={`font-display text-xl md:text-2xl font-bold tracking-tight whitespace-nowrap shrink-0 ${theme.logoTextClass}`}
+              className={`font-display text-lg sm:text-xl md:text-2xl font-bold tracking-tight whitespace-nowrap shrink-0 ${theme.logoTextClass}`}
             >
-              Sistemobile
+              Sistemobile Blue
             </button>
           </div>
 
-          <div className="flex items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center justify-end gap-2 shrink-0">
             <button
               type="button"
               onClick={toggleUiLanguage}
               aria-label="Cambiar idioma ES/EN"
-              className={`min-h-[40px] px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${theme.secondaryButtonClass}`}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${theme.secondaryButtonClass}`}
             >
               <span>🌐</span>
               <span>{uiLang === "es" ? "ES / EN" : "EN / ES"}</span>
@@ -899,16 +1096,121 @@ export function SxcnetStartPage({
             <button
               type="button"
               onClick={() => onEnterPlatform("buscar")}
-              className={`min-h-[40px] px-4 py-2 rounded-xl text-xs md:text-sm font-bold transition-all whitespace-nowrap shrink-0 ${theme.primaryButtonClass}`}
+              className="relative overflow-hidden min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#071a4a] border border-sky-400/80 text-white text-xs md:text-sm font-bold shadow-[0_0_16px_rgba(56,189,248,0.68),0_0_28px_rgba(37,99,235,0.45)] hover:bg-[#0b2566] hover:shadow-[0_0_22px_rgba(56,189,248,0.92)] transition-all whitespace-nowrap shrink-0"
             >
-              {t.openPlatform}
+              <span
+                aria-hidden="true"
+                className="pointer-events-none select-none absolute inset-0 overflow-hidden"
+              >
+                <span className="absolute top-0.5 left-1.5 text-[8px] text-sky-200/90 drop-shadow-[0_0_4px_#7dd3fc]">★</span>
+                <span className="absolute bottom-0.5 left-5 text-[7px] text-white/85 drop-shadow-[0_0_4px_#ffffff]">✦</span>
+                <span className="absolute top-1 left-1/2 text-[7px] text-sky-300/85">✧</span>
+                <span className="absolute bottom-0.5 right-4 text-[8px] text-white/90 drop-shadow-[0_0_4px_#bae6fd]">★</span>
+                <span className="absolute top-0.5 right-1.5 text-[7px] text-sky-200/90">✦</span>
+              </span>
+              <span className="relative z-10 drop-shadow-[0_0_6px_rgba(255,255,255,0.55)]">
+                {t.openPlatform}
+              </span>
             </button>
+            <button
+              type="button"
+              onClick={() => {
+                setShowBotAirport(false);
+                setShowWelftStudio(false);
+                setActiveHomeSection(null);
+                setShowMainSectionsHub((prev) => !prev);
+                window.scrollTo({ top: 0, behavior: "smooth" });
+              }}
+              aria-expanded={showMainSectionsHub}
+              className={`min-h-[38px] px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 whitespace-nowrap shrink-0 transition-colors ${
+                showMainSectionsHub
+                  ? theme.primaryButtonClass
+                  : theme.secondaryButtonClass
+              }`}
+            >
+              <LayoutGrid className="w-3.5 h-3.5 shrink-0" />
+              <span>{t.sectionsHeading}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Always-visible Breadcrumb bar */}
+        <div
+          aria-label="Ruta de navegación"
+          className={`border-t px-3 sm:px-4 md:px-6 py-1.5 ${theme.borderClass} ${
+            theme.isLight ? "bg-white/60" : "bg-slate-950/75"
+          }`}
+        >
+          <div className="max-w-5xl mx-auto flex flex-wrap items-center justify-between gap-2 text-[11px] sm:text-xs">
+            <p className={`font-medium truncate ${theme.textSecondaryClass}`}>
+              <span className="opacity-80">{uiLang === "en" ? "You are here: " : "Estás en: "}</span>
+              <button type="button" onClick={returnHome} className={`hover:underline font-semibold ${theme.textPrimaryClass}`}>
+                {uiLang === "en" ? "Home" : "Inicio"}
+              </button>
+              <span className="mx-1.5 opacity-60">&gt;</span>
+              <button type="button" onClick={returnHome} className={`hover:underline font-semibold ${theme.textAccentClass}`}>
+                Sistemobile Blue
+              </button>
+              {(showWelftStudio || showBotAirport || showMainSectionsHub || activeHomeSection) && (
+                <>
+                  <span className="mx-1.5 opacity-60">&gt;</span>
+                  <span className={`font-semibold ${theme.textPrimaryClass}`}>
+                    {showWelftStudio
+                      ? "Incógnito SXwelft"
+                      : showBotAirport
+                        ? uiLang === "en"
+                          ? "Bot Catalog"
+                          : "Catálogo de bots"
+                        : showMainSectionsHub
+                          ? t.sectionsHeading
+                          : uiLang === "en"
+                            ? SECTION_CARDS_META.find((s) => s.id === activeHomeSection)?.titleEn
+                            : SECTION_CARDS_META.find((s) => s.id === activeHomeSection)?.titleEs}
+                  </span>
+                </>
+              )}
+            </p>
+            {(showWelftStudio || showBotAirport || showMainSectionsHub || activeHomeSection) && (
+              <div className="flex items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showWelftStudio) {
+                      setShowWelftStudio(false);
+                    } else if (showBotAirport) {
+                      setShowBotAirport(false);
+                    } else if (showMainSectionsHub) {
+                      setShowMainSectionsHub(false);
+                    } else {
+                      returnHome();
+                    }
+                  }}
+                  className={`font-semibold hover:underline flex items-center gap-1 ${theme.textAccentClass}`}
+                >
+                  <ArrowLeft className="w-3 h-3" />
+                  <span>{uiLang === "en" ? "Back" : "Atrás"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={returnHome}
+                  className={`font-semibold hover:underline ${theme.textPrimaryClass}`}
+                >
+                  {uiLang === "en" ? "Home" : "Inicio"}
+                </button>
+              </div>
+            )}
           </div>
         </div>
       </header>
 
       {/* Main Content */}
-      <main className="relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 md:px-6 py-6 md:py-10 space-y-6">
+      <main
+        className={`relative z-10 flex-1 max-w-5xl w-full mx-auto px-4 md:px-6 ${
+          activeHomeSection === null && !showMainSectionsHub && !showBotAirport && !showWelftStudio
+            ? "pt-0 pb-6 md:pb-10"
+            : "py-6 md:py-10 space-y-6"
+        }`}
+      >
         {showBotAirport ? (
           /* Internal Catalog View for Aeropuerto de bots SXcaner */
           <div className="space-y-8 animate-fadeIn">
@@ -1152,27 +1454,181 @@ export function SxcnetStartPage({
             }}
             defaultLanguage={uiLang === "en" ? "Inglés" : language}
           />
-        ) : activeHomeSection === null ? (
-          /* ==================== 1) CLEAN HOME SCREEN ==================== */
-          <div className="flex flex-col items-center space-y-8 py-2 md:py-6">
-            {/* Clean Logo & Title */}
-            <div className="text-center space-y-2 max-w-2xl">
-              <div className="inline-flex items-center justify-center gap-3">
-                <div
-                  className={`w-11 h-11 rounded-2xl flex items-center justify-center font-display text-xl font-black shadow-md ${theme.primaryButtonClass}`}
-                >
-                  S
-                </div>
-                <h1 className={`font-display text-3xl sm:text-4xl md:text-5xl font-extrabold tracking-tight ${theme.logoTextClass}`}>
-                  Sistemobile
-                </h1>
+        ) : activeHomeSection === null && showMainSectionsHub ? (
+          /* ==================== SECCIONES PRINCIPALES & REDIRECTED BUTTONS VIEW ==================== */
+          <div className="space-y-6 py-2 animate-fadeIn">
+            <div className={`flex flex-wrap items-center justify-between gap-3 border-b pb-4 ${theme.borderClass}`}>
+              <button
+                type="button"
+                onClick={() => setShowMainSectionsHub(false)}
+                className={`min-h-[42px] px-4 rounded-xl text-xs md:text-sm font-bold flex items-center gap-2 transition-all ${theme.primaryButtonClass}`}
+              >
+                <span>{t.backHome}</span>
+              </button>
+              <div className="text-right">
+                <h2 className={`text-base md:text-lg font-bold ${theme.textPrimaryClass}`}>{t.sectionsHeading}</h2>
+                <p className={`text-xs ${theme.textSecondaryClass}`}>{t.sectionsSubheading}</p>
               </div>
-              <p className={`text-xs sm:text-sm font-medium ${theme.textSecondaryClass}`}>
-                {t.brandSubtitle}
-              </p>
             </div>
 
-            {/* 2) CENTRAL SEARCH BOX (Live Ecosystem Filter + DuckDuckGo + Google + AI Search) */}
+            {/* Direct Web Search Actions (AI Mode stays canonical inside Herramientas) */}
+            <section className={`rounded-2xl border p-4 space-y-3 ${theme.cardClass}`}>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className={`text-xs font-bold ${theme.textAccentClass}`}>
+                  {uiLang === "en" ? "Direct Web Search (no AI)" : "Búsqueda web directa (sin IA)"}
+                </p>
+                <p className={`text-[11px] ${theme.textSecondaryClass}`}>
+                  {uiLang === "en"
+                    ? "AI Mode is separate inside Tools."
+                    : "El Modo IA vive aparte en Herramientas."}
+                </p>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <a
+                  href={duckDuckGoHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${theme.secondaryButtonClass}`}
+                >
+                  <Globe className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t.searchDuckDuckGo}</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                </a>
+                <a
+                  href={googleHref}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${theme.secondaryButtonClass}`}
+                >
+                  <Search className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t.searchGoogle}</span>
+                  <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
+                </a>
+              </div>
+            </section>
+
+            {/* 8 Main Section Cards */}
+            <section className="space-y-3">
+              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+                {SECTION_CARDS_META.map((sec) => {
+                  const Icon = SECTION_ICONS[sec.id];
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      onClick={() => openSection(sec.id)}
+                      className={`group rounded-2xl border p-4 md:p-5 text-left flex flex-col justify-between gap-4 min-h-[136px] transition-all active:scale-[0.99] ${theme.cardInteractiveClass}`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div
+                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${theme.sectionTileAccentClass}`}
+                        >
+                          <Icon className="w-5 h-5" />
+                        </div>
+                        <ArrowRight
+                          className={`w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all ${theme.textAccentClass}`}
+                        />
+                      </div>
+                      <div className="space-y-1">
+                        <h3 className={`text-sm md:text-base font-bold leading-snug ${theme.textPrimaryClass}`}>
+                          {uiLang === "en" ? sec.titleEn : sec.titleEs}
+                        </h3>
+                        <p className={`text-[11px] font-mono tabular-nums truncate ${theme.textSecondaryClass}`}>
+                          {getSectionDoorBadge(sec.id)}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+          </div>
+        ) : activeHomeSection === null ? (
+          /* ==================== 1) CLEAN HOME SCREEN ==================== */
+          <div className="flex flex-col items-center">
+            {/* Hero Video replacing square S logo — starts muted with play/pause, audio ON/OFF & volume controls */}
+            <div className="relative w-full max-w-[300px] sm:max-w-[360px] md:max-w-[400px] h-[260px] sm:h-[320px] md:h-[360px] overflow-hidden bg-black flex items-center justify-center shadow-2xl">
+              <video
+                ref={duoVideoRef}
+                autoPlay
+                loop
+                muted
+                playsInline
+                preload="auto"
+                aria-label="Video principal Sistemobile Blue"
+                className="absolute inset-0 w-full h-full object-cover object-center"
+              >
+                <source src={DUO_HERO_VIDEO_SRC} type="video/mp4" />
+              </video>
+
+              {/* Strengthened dark gradient backdrop for clear contrast over video */}
+              <div
+                aria-hidden="true"
+                className="absolute inset-0 bg-gradient-to-b from-black/65 via-black/45 to-black/85 pointer-events-none"
+              />
+
+              {/* Transparent neon sticker cutout logo — NO black box */}
+              <h1 className="relative z-10 w-full px-3 flex flex-col items-center justify-center select-none pb-8">
+                <img
+                  src="/assets/aistudio/sistemobile_blue_sticker.webp"
+                  alt="Sistemobile Blue"
+                  className="w-full max-w-[285px] sm:max-w-[340px] md:max-w-[375px] h-auto object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.9)] drop-shadow-[0_0_14px_rgba(74,222,128,0.65)] pointer-events-none"
+                />
+              </h1>
+
+              {/* Always-visible Video Audio & Volume Controls above search bar */}
+              <div className="absolute bottom-2 left-0 right-0 z-20 flex flex-wrap items-center justify-center gap-1.5 px-2">
+                <button
+                  type="button"
+                  onClick={handleToggleDuoPlay}
+                  aria-label={duoPlaying ? "Pausar video" : "Reproducir video"}
+                  className="min-h-[30px] px-2.5 py-1 rounded-xl border border-white/30 bg-slate-950/85 text-white text-[11px] font-semibold hover:bg-slate-900 backdrop-blur-md whitespace-nowrap"
+                >
+                  {duoPlaying ? "Pausar" : "Reproducir"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTurnOnDuoAudio}
+                  aria-pressed={duoAudioOn}
+                  className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap backdrop-blur-md ${
+                    duoAudioOn
+                      ? "border-emerald-400 bg-emerald-500 text-slate-950 shadow-sm"
+                      : "border-white/30 bg-slate-950/85 text-white hover:bg-slate-900"
+                  }`}
+                >
+                  <Volume2 className="w-3.5 h-3.5 shrink-0" />
+                  <span>Encender</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleTurnOffDuoAudio}
+                  aria-pressed={!duoAudioOn}
+                  className={`min-h-[30px] px-2.5 py-1 rounded-xl border text-[11px] font-semibold flex items-center gap-1 transition-colors whitespace-nowrap backdrop-blur-md ${
+                    !duoAudioOn
+                      ? "border-rose-400 bg-rose-600 text-white shadow-sm"
+                      : "border-white/30 bg-slate-950/85 text-white hover:bg-slate-900"
+                  }`}
+                >
+                  <VolumeX className="w-3.5 h-3.5 shrink-0" />
+                  <span>Apagar</span>
+                </button>
+                <label className="flex items-center gap-1 px-2 py-1 rounded-xl border border-white/25 bg-slate-950/85 backdrop-blur-md text-[10px] text-white/90">
+                  <span className="sr-only">Volumen</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={duoAudioOn ? duoVolume : 0}
+                    onChange={(e) => handleChangeDuoVolume(Number(e.target.value))}
+                    aria-label="Volumen del video"
+                    className="w-16 accent-emerald-400 cursor-pointer"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* 2) CENTRAL SEARCH BOX (flush touching the bottom edge of the hero video) */}
             <section className="w-full max-w-2xl space-y-3">
               <form
                 onSubmit={(e) => {
@@ -1235,40 +1691,106 @@ export function SxcnetStartPage({
                     <span>{t.searchAiBtn}</span>
                   </button>
                 </div>
-
-                {/* Explicit Action Buttons: Consultar con IA + DuckDuckGo + Google */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  <button
-                    type="button"
-                    onClick={handleOpenAskAi}
-                    className={`min-h-[44px] px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 transition-all shadow-sm ${theme.primaryButtonClass}`}
-                  >
-                    <Sparkles className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{t.askAiBtn}</span>
-                  </button>
-                  <a
-                    href={duckDuckGoHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${theme.secondaryButtonClass}`}
-                  >
-                    <Globe className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{t.searchDuckDuckGo}</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  </a>
-                  <a
-                    href={googleHref}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className={`min-h-[44px] px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 transition-colors ${theme.secondaryButtonClass}`}
-                  >
-                    <Search className="w-4 h-4 shrink-0" />
-                    <span className="truncate">{t.searchGoogle}</span>
-                    <ExternalLink className="w-3.5 h-3.5 shrink-0 opacity-75" />
-                  </a>
-                </div>
+                {micConsentOpen && !listening && (
+                  <div className={`rounded-2xl border p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${theme.cardClass}`}>
+                    <p className={`leading-relaxed max-w-xl ${theme.textPrimaryClass}`}>
+                      {uiLang === "en"
+                        ? "Allow microphone access? It is used only to dictate your search now and stays off otherwise."
+                        : "¿Permitir acceso al micrófono? Se usará únicamente para dictar tu búsqueda ahora; permanece apagado el resto del tiempo."}
+                    </p>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => setMicConsentOpen(false)}
+                        className="min-h-[34px] px-3 rounded-xl border border-slate-500/40 font-semibold hover:opacity-80"
+                      >
+                        {uiLang === "en" ? "Cancel" : "Cancelar"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMicConsentOpen(false);
+                          startVoiceRecognition();
+                        }}
+                        className={`min-h-[34px] px-3 rounded-xl font-bold ${theme.primaryButtonClass}`}
+                      >
+                        {uiLang === "en" ? "Allow mic" : "Permitir voz"}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {voiceNote && <p className={`text-xs px-1 ${theme.textAccentClass}`}>{voiceNote}</p>}
               </form>
+
+              {/* Direct URL or Web Search confirmation (no AI required) */}
+              {directActionNotice && (
+                <div className={`rounded-2xl border p-3.5 flex flex-wrap items-center justify-between gap-2.5 ${theme.cardClass}`}>
+                  <div className="min-w-0 space-y-0.5">
+                    <p className={`text-[11px] font-bold ${theme.textAccentClass}`}>
+                      {directActionNotice.kind === "url"
+                        ? uiLang === "en"
+                          ? "Direct address (new tab)"
+                          : "Dirección directa (pestaña nueva)"
+                        : `${
+                            webSearchEngine === "google" ? "Google" : "DuckDuckGo"
+                          } · ${uiLang === "en" ? "Web search (no AI)" : "Búsqueda web (sin IA)"}`}
+                    </p>
+                    <p className={`text-xs truncate font-mono ${theme.textPrimaryClass}`}>{directActionNotice.label}</p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                    <a
+                      href={directActionNotice.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold flex items-center gap-1.5 ${theme.primaryButtonClass}`}
+                    >
+                      <ExternalLink className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {directActionNotice.kind === "url"
+                          ? uiLang === "en"
+                            ? "Open site"
+                            : "Abrir sitio"
+                          : webSearchEngine === "google"
+                            ? "Google"
+                            : "DuckDuckGo"}
+                      </span>
+                    </a>
+                    {directActionNotice.kind === "web" && directActionNotice.altUrl && directActionNotice.altEngine && (
+                      <a
+                        href={directActionNotice.altUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={() => setWebSearchEngine(directActionNotice.altEngine!)}
+                        className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${theme.secondaryButtonClass}`}
+                      >
+                        <Globe className="w-3.5 h-3.5 shrink-0" />
+                        <span>{directActionNotice.altEngine === "google" ? "Google" : "DuckDuckGo"}</span>
+                      </a>
+                    )}
+                    {directActionNotice.kind === "web" && directActionNotice.query && (
+                      <button
+                        type="button"
+                        onClick={handleOpenAskAi}
+                        className={`min-h-[36px] px-3 rounded-xl border text-xs font-bold flex items-center gap-1.5 ${theme.secondaryButtonClass}`}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>{uiLang === "en" ? "AI Mode" : "Modo IA"}</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setDirectActionNotice(null)}
+                      aria-label={uiLang === "en" ? "Close" : "Cerrar"}
+                      className={`min-h-[36px] min-w-[36px] rounded-xl border flex items-center justify-center ${theme.borderClass} ${theme.textPrimaryClass}`}
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Commercial Video (Video 1 with full audio) right below the browser bar */}
+              <CommercialVideoCard compact />
 
               {/* Inline Real AI Consultation Panel (/api/ai-mode) */}
               {aiChatOpen && (
@@ -1426,10 +1948,12 @@ export function SxcnetStartPage({
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-72 overflow-y-auto pr-1">
                       {liveSearchMatches.map((match) => {
                         const secTitle = uiLang === "en" ? match.sectionLabelEn : match.sectionLabelEs;
+                        const kindLabel = uiLang === "en" ? match.tagEn : match.tagEs;
                         const metaLine = [
+                          kindLabel,
                           secTitle,
-                          match.demo ? "DEMO" : null,
-                          match.pending ? t.pendingLabel : null,
+                          match.demo && !kindLabel.includes("DEMO") ? "DEMO" : null,
+                          match.pending && !kindLabel.includes("Pend") ? t.pendingLabel : null,
                         ]
                           .filter(Boolean)
                           .join(" · ");
@@ -1519,63 +2043,14 @@ export function SxcnetStartPage({
                 </div>
               )}
             </section>
-
-            {/* Clean Main Grid: 8 Section Buttons Only */}
-            <section className="w-full max-w-4xl space-y-3 pt-2">
-              <div className="flex flex-wrap items-baseline justify-between gap-2 px-1">
-                <h2 className={`text-sm font-bold ${theme.textPrimaryClass}`}>{t.sectionsHeading}</h2>
-                <p className={`text-xs ${theme.textSecondaryClass}`}>{t.sectionsSubheading}</p>
-              </div>
-
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
-                {SECTION_CARDS_META.map((sec) => {
-                  const Icon = SECTION_ICONS[sec.id];
-                  return (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      onClick={() => openSection(sec.id)}
-                      className={`group rounded-2xl border p-4 md:p-5 text-left flex flex-col justify-between gap-4 min-h-[136px] transition-all active:scale-[0.99] ${theme.cardInteractiveClass}`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <div
-                          className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${theme.sectionTileAccentClass}`}
-                        >
-                          <Icon className="w-5 h-5" />
-                        </div>
-                        <ArrowRight
-                          className={`w-4 h-4 opacity-50 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all ${theme.textAccentClass}`}
-                        />
-                      </div>
-                      <div className="space-y-1">
-                        <h3 className={`text-sm md:text-base font-bold leading-snug ${theme.textPrimaryClass}`}>
-                          {uiLang === "en" ? sec.titleEn : sec.titleEs}
-                        </h3>
-                        <p className={`text-[11px] font-mono tabular-nums truncate ${theme.textSecondaryClass}`}>
-                          {getSectionDoorBadge(sec.id)}
-                        </p>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            </section>
           </div>
         ) : (
           /* ==================== INTERNAL VIEW FOR SELECTED SECTION ONLY ==================== */
           <div className="space-y-6 animate-fadeIn">
-            {/* Persistent Back to Home Header */}
-            <div className={`flex flex-wrap items-center justify-between gap-3 border-b pb-4 ${theme.borderClass}`}>
-              <button
-                type="button"
-                onClick={returnHome}
-                className={`min-h-[44px] px-4 rounded-xl text-xs md:text-sm font-bold flex items-center gap-2 transition-all ${theme.primaryButtonClass}`}
-              >
-                <span>{t.backHome}</span>
-              </button>
-
+            {/* Persistent Section Header (Breadcrumb lives in sticky header) */}
+            <div className={`flex flex-wrap items-center justify-between gap-3 border-b pb-3 ${theme.borderClass}`}>
               <p className={`text-xs font-mono ${theme.textSecondaryClass}`}>
-                Sistemobile ·{" "}
+                Sistemobile Blue ·{" "}
                 {uiLang === "en"
                   ? SECTION_CARDS_META.find((s) => s.id === activeHomeSection)?.titleEn
                   : SECTION_CARDS_META.find((s) => s.id === activeHomeSection)?.titleEs}
@@ -1763,6 +2238,44 @@ export function SxcnetStartPage({
 
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                   {STUDIO_DOORS.map((studio) => {
+                    if (studio.id === "studio-minomus") {
+                      return (
+                        <div
+                          key={studio.id}
+                          className={`rounded-2xl border p-5 flex flex-col justify-between gap-4 min-h-[140px] ${theme.cardClass}`}
+                        >
+                          <div className="space-y-1.5">
+                            <p className={`text-[11px] font-mono ${theme.textAccentClass}`}>
+                              {uiLang === "en" ? studio.tagEn : studio.tagEs}
+                            </p>
+                            <h2 className={`text-base font-bold ${theme.textPrimaryClass}`}>{studio.name}</h2>
+                            <p className={`text-xs leading-relaxed ${theme.textSecondaryClass}`}>
+                              {uiLang === "en" ? studio.descEn : studio.descEs}
+                            </p>
+                          </div>
+                          <div className={`pt-3 border-t space-y-2.5 ${theme.borderClass}`}>
+                            <a
+                              href={STUDIO_SUBSCRIPTION_URL}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className={`w-full min-h-[40px] px-3.5 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${theme.primaryButtonClass}`}
+                            >
+                              <span>{uiLang === "en" ? "Studio Subscription" : "Suscripción al Studio"}</span>
+                            </a>
+                            <button
+                              type="button"
+                              onClick={() => setStudioMinomusInfoOpen(true)}
+                              className="w-full text-left text-xs font-semibold text-blue-600 dark:text-sky-400 hover:underline transition-colors cursor-pointer py-0.5"
+                            >
+                              {uiLang === "en"
+                                ? "Information details & access number"
+                                : "Detalles de información y número de acceso"}
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
                     const primaryTag = uiLang === "en" ? studio.tagEn : studio.tagEs;
                     const secondaryTag = uiLang === "en" ? studio.secondaryTagEn : studio.secondaryTagEs;
                     const metaLabel = secondaryTag ? `${primaryTag} · ${secondaryTag}` : primaryTag;
@@ -1937,9 +2450,12 @@ export function SxcnetStartPage({
                         key={tool.id}
                         type="button"
                         onClick={() => onEnterPlatform(tool.navSection)}
-                        className={`rounded-2xl border p-4 text-left flex flex-col justify-between gap-2 min-h-[96px] transition-all ${theme.cardInteractiveClass}`}
+                        className={`rounded-2xl border p-4 text-left flex flex-col justify-between gap-2 min-h-[104px] transition-all ${theme.cardInteractiveClass}`}
                       >
                         <div>
+                          <p className={`text-[10px] font-mono font-semibold mb-1 ${theme.textAccentClass}`}>
+                            {uiLang === "en" ? tool.kindEn : tool.kindEs}
+                          </p>
                           <p className={`text-sm font-bold ${theme.textPrimaryClass}`}>
                             {uiLang === "en" ? tool.nameEn : tool.nameEs}
                           </p>
@@ -2366,13 +2882,23 @@ export function SxcnetStartPage({
                   </div>
                 </div>
 
+                {/* Studio Minomus Password Confirmation & WWsmobile Welcome */}
+                <StudioMinomusSettingsCard
+                  user={user}
+                  authLoading={authLoading}
+                  onSignInGoogle={onSignInGoogle}
+                  session={studioMinomusSession}
+                  onConfirmSettings={onConfirmStudioMinomusSettings}
+                  defaultExpanded
+                />
+
                 {/* Platform Config & Privacy */}
                 <div className={`rounded-2xl border p-4 flex flex-wrap items-center justify-between gap-3 ${theme.subCardClass}`}>
                   <p className={`text-sm font-bold ${theme.textPrimaryClass}`}>{t.settingsConfigTitle}</p>
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
-                      onClick={onOpenPlatformFunctions}
+                      onClick={() => onOpenAjustesDrawer(true)}
                       className={`min-h-[42px] px-4 rounded-xl border text-xs font-bold ${theme.secondaryButtonClass}`}
                     >
                       {t.settingsConfigBtn}
@@ -2514,6 +3040,19 @@ export function SxcnetStartPage({
           </div>
         </div>
       )}
+
+      {/* Studio Minomus Information Details & Access Number Login Modal */}
+      <StudioMinomusAccessModal
+        open={studioMinomusInfoOpen}
+        onClose={() => setStudioMinomusInfoOpen(false)}
+        user={user}
+        authLoading={authLoading}
+        onSignInGoogle={onSignInGoogle}
+        session={studioMinomusSession}
+        onLogin={onLoginStudioMinomus}
+        onLogout={onLogoutStudioMinomus}
+        onOpenAjustes={() => onOpenAjustesDrawer(true)}
+      />
     </div>
   );
 }

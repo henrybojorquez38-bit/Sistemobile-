@@ -5,10 +5,42 @@ export interface GroundingSource {
   uri: string;
 }
 
+export type MatrixBackgroundId =
+  | "classic"
+  | "inferno"
+  | "los_angeles"
+  | "cod_lobby"
+  | "universe"
+  | "underwater"
+  | "dimension_3d"
+  | "studio_digital"
+  | "aurora_night";
+
+export type SearchCategoryTab =
+  | "all"
+  | "ai_assistant"
+  | "superagent"
+  | "private_search"
+  | "images"
+  | "videos"
+  | "short_videos"
+  | "location"
+  | "files"
+  | "nodes"
+  | "finance"
+  | "commands"
+  | "memes"
+  | "styles"
+  | "web"
+  | "books"
+  | "news";
+
 export interface SearchResponseData {
   answer: string;
   sources: GroundingSource[];
   goMode: boolean;
+  deepAiMode?: boolean;
+  searchTab?: SearchCategoryTab;
   language: string;
   metrics: {
     deliveredKb: number;
@@ -39,6 +71,42 @@ export interface BrowserTab {
   groupId: string;
   section: NavSection;
   device: string;
+  isIncognito?: boolean;
+}
+
+export interface BrowsingHistoryEntry {
+  id: string;
+  title: string;
+  section: NavSection;
+  url: string;
+  timestamp: string;
+  dayKey: string;
+}
+
+export interface FavoriteBookmark {
+  id: string;
+  title: string;
+  url: string;
+  section: NavSection;
+  savedAt: string;
+}
+
+export interface UniversalDownloadRecord {
+  id: string;
+  filename: string;
+  format: string;
+  mimeType: string;
+  sizeLabel: string;
+  savedAt: string;
+  contentPreview: string;
+}
+
+export interface SystemEvolutionReport {
+  summary: string;
+  competitiveEdge: string;
+  architectureIdeas: string[];
+  learningCuriosities: string[];
+  timestamp: string;
 }
 
 export interface TabGroup {
@@ -247,3 +315,19 @@ export interface MuseMessage {
   latencyMs?: number;
   timestamp: string;
 }
+
+export type StudioMinomusProvider = "skaner" | "sistemobile" | "google";
+
+export interface StudioMinomusSession {
+  token: string;
+  provider: StudioMinomusProvider;
+  accountLabel: string;
+  maskedReference: string;
+  confirmedInSettings: boolean;
+  maskedPhone?: string;
+  countryCode?: string;
+  wwsmobileUrl: string;
+  welcomeMessage?: string;
+  welcomePreparedAt?: string;
+}
+

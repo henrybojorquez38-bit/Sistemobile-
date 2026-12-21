@@ -447,8 +447,8 @@ export const BROWSER_EXTERNAL_DOORS: ExternalDoorItem[] = [
     descEs: "Abrir navegador GAMETA en Google AI Studio",
     descEn: "Open GAMETA browser in Google AI Studio",
     url: "https://gameta-browser.ai.studio",
-    tagEs: "Navegador",
-    tagEn: "Browser",
+    tagEs: "Externo · Navegador",
+    tagEn: "External · Browser",
   },
   {
     id: "skanerai-private-browser",
@@ -456,8 +456,8 @@ export const BROWSER_EXTERNAL_DOORS: ExternalDoorItem[] = [
     descEs: "Abrir SkanerAI Browser Studio en Google AI Studio en una pestaña nueva",
     descEn: "Open SkanerAI Browser Studio in Google AI Studio in a new tab",
     url: "https://aistudio.google.com/apps/b5d9c80d-9e16-402d-8f60-6fa7a23c99ae?showPreview=true",
-    tagEs: "Privado",
-    tagEn: "Private",
+    tagEs: "Externo · Privado",
+    tagEn: "External · Private",
   },
 ];
 
@@ -465,11 +465,13 @@ export const STUDIO_DOORS: ExternalDoorItem[] = [
   {
     id: "studio-minomus",
     name: "Studio Minomus ★",
-    descEs: "Estudio creativo y espacio neuronal Minomus",
-    descEn: "Minomus creative studio and neural workspace",
-    url: "https://studio-minomus.ai.studio",
-    tagEs: "Studio",
-    tagEn: "Studio",
+    descEs: "Estudio creativo y espacio neuronal Minomus (acceso solo por suscripción voluntaria)",
+    descEn: "Minomus creative studio and neural workspace (voluntary subscription access only)",
+    url: "https://mpago.la/1osPhQM",
+    tagEs: "Suscripción",
+    tagEn: "Subscription",
+    secondaryTagEs: "Externo",
+    secondaryTagEn: "External",
   },
   {
     id: "githublack-sx",
@@ -477,8 +479,8 @@ export const STUDIO_DOORS: ExternalDoorItem[] = [
     descEs: "Entorno de código y repositorios GitHublack-sx",
     descEn: "GitHublack-sx code and repositories environment",
     url: "https://githublack-sx-269350978225.us-east1.run.app",
-    tagEs: "Código · Cloud Run",
-    tagEn: "Code · Cloud Run",
+    tagEs: "Externo · Código",
+    tagEn: "External · Code",
   },
   {
     id: "gameta-studio",
@@ -486,8 +488,8 @@ export const STUDIO_DOORS: ExternalDoorItem[] = [
     descEs: "Plataforma principal GAMETA en Google AI Studio",
     descEn: "GAMETA core platform in Google AI Studio",
     url: "https://gameta.ai.studio",
-    tagEs: "Estudio",
-    tagEn: "Studio",
+    tagEs: "Externo · Estudio",
+    tagEn: "External · Studio",
   },
 ];
 
@@ -497,8 +499,8 @@ export const BOT_AIRPORT_DOOR: ExternalDoorItem = {
   descEs: "Conectar con sistemobile DC 🔥 Nube de Datos y central de bots SXcaner",
   descEn: "Connect with sistemobile DC 🔥 Data Cloud and SXcaner bot hub",
   url: "https://sistemobile-dc.ai.studio",
-  tagEs: "Nube de Datos",
-  tagEn: "Data Cloud",
+  tagEs: "Externo · Nube de Datos",
+  tagEn: "External · Data Cloud",
 };
 
 export interface ToolNavDoor {
@@ -508,6 +510,8 @@ export interface ToolNavDoor {
   descEs: string;
   descEn: string;
   navSection: NavSection;
+  kindEs: string;
+  kindEn: string;
 }
 
 export const PLATFORM_TOOL_DOORS: ToolNavDoor[] = [
@@ -515,25 +519,31 @@ export const PLATFORM_TOOL_DOORS: ToolNavDoor[] = [
     id: "tool-buscar",
     nameEs: "Buscar",
     nameEn: "Search",
-    descEs: "Buscador rápido y modo Go",
-    descEn: "Fast web search and Go mode",
+    descEs: "Búsqueda web directa (DuckDuckGo/Google) y direcciones URL sin IA",
+    descEn: "Direct web search (DuckDuckGo/Google) and URLs without AI",
     navSection: "buscar",
+    kindEs: "Interno",
+    kindEn: "Internal",
   },
   {
     id: "tool-ia",
     nameEs: "Modo IA",
     nameEn: "AI Mode",
-    descEs: "Agente AI OS y asistente conversacional gratuito",
-    descEn: "AI OS agent and free conversational assistant",
+    descEs: "Agente AI OS y asistente conversacional opcional",
+    descEn: "Optional AI OS agent and conversational assistant",
     navSection: "ia",
+    kindEs: "Interno · IA",
+    kindEn: "Internal · AI",
   },
   {
     id: "tool-lens",
     nameEs: "Lens",
     nameEn: "Lens",
-    descEs: "Escaneo visual y lectura OCR con cámara",
-    descEn: "Visual scanning and camera OCR reader",
+    descEs: "Escaneo visual y OCR (cámara apagada hasta que tú la actives)",
+    descEn: "Visual scanning and OCR (camera off until you activate it)",
     navSection: "lens",
+    kindEs: "Interno · IA",
+    kindEn: "Internal · AI",
   },
   {
     id: "tool-traductor",
@@ -542,30 +552,38 @@ export const PLATFORM_TOOL_DOORS: ToolNavDoor[] = [
     descEs: "Traducción instantánea en más de 130 idiomas",
     descEn: "Instant translation in 130+ languages",
     navSection: "traductor",
+    kindEs: "Interno · IA",
+    kindEn: "Internal · AI",
   },
   {
     id: "tool-seguridad",
     nameEs: "Seguridad",
     nameEn: "Security",
-    descEs: "Protección mejorada, enlaces seguros y sincronización",
-    descEn: "Enhanced protection, safe links, and sync",
+    descEs: "Estado de privacidad, revisión de enlaces y control de memoria/historial",
+    descEn: "Privacy status, link checks, and memory/history controls",
     navSection: "seguridad",
+    kindEs: "Interno · Privado",
+    kindEn: "Internal · Private",
   },
   {
     id: "tool-aihub",
     nameEs: "Hub IA y ArXivIt",
     nameEn: "AI Hub & ArXivIt",
-    descEs: "Artículos científicos, modelos gratuitos y lector PDF",
-    descEn: "Scientific papers, free models, and PDF reader",
+    descEs: "Artículos científicos, modelos y lector PDF",
+    descEn: "Scientific papers, models, and PDF reader",
     navSection: "aihub",
+    kindEs: "Interno · IA",
+    kindEn: "Internal · AI",
   },
   {
     id: "tool-aistudio",
     nameEs: "AIStudio Móvil",
     nameEn: "AIStudio Mobile",
-    descEs: "Consola móvil de prompts gratuitos",
-    descEn: "Mobile free-model prompt console",
+    descEs: "Consola móvil de prompts",
+    descEn: "Mobile prompt console",
     navSection: "aistudio",
+    kindEs: "Interno · IA",
+    kindEn: "Internal · AI",
   },
   {
     id: "tool-studio-apps",
@@ -574,6 +592,8 @@ export const PLATFORM_TOOL_DOORS: ToolNavDoor[] = [
     descEs: "Editor local y puntos de control de apps",
     descEn: "Local app builder and checkpoints",
     navSection: "studio",
+    kindEs: "Interno",
+    kindEn: "Internal",
   },
 ];
 
@@ -644,13 +664,13 @@ export const SECTION_CARDS_META: Array<{
 
 export const WWBOOK_I18N = {
   es: {
-    brandSubtitle: "WWBookscaner Modo IA · Solo modelos gratuitos, sin pagos",
-    openPlatform: "Acceder",
+    brandSubtitle: "Sistemobile Blue",
+    openPlatform: "Acceder INC",
     backHome: "← Volver al inicio",
-    searchPlaceholder: "Filtrar puertas del ecosistema o escribir búsqueda web / URL...",
+    searchPlaceholder: "Buscar puertas (Blue, estudio, privado, IA) o escribir URL / búsqueda web...",
     searchDuckDuckGo: "Buscar en la web (DuckDuckGo)",
     searchGoogle: "Buscar en Google",
-    searchAiBtn: "Buscar IA",
+    searchAiBtn: "Buscar",
     askAiBtn: "Consultar con IA",
     askAiTitle: "Consulta con IA (Gemini gratuito en servidor)",
     askAiSubtitle: "Sin claves ni pagos · Respuestas reales del servidor en español",
@@ -660,7 +680,7 @@ export const WWBOOK_I18N = {
     askAiClose: "Cerrar chat de IA",
     askAiFallbackNote: "Si prefieres, también puedes consultar en",
     askAiUnavailableError:
-      "El servicio gratuito de IA del servidor no respondió en este momento. No se generó ninguna respuesta simulada; inténtalo de nuevo en unos segundos o abre Scaner muse AI.",
+      "La IA no respondió en este momento. Tu búsqueda normal en DuckDuckGo/Google o por URL sigue funcionando.",
     askAiEmptyNotice: "Escribe una pregunta abajo para consultar con el servicio gratuito de IA de Sistemobile.",
     voiceLabel: "Buscar por voz",
     lensLabel: "Abrir Google Lens",
@@ -678,9 +698,9 @@ export const WWBOOK_I18N = {
     nodesDesc: "Acceso directo a las aplicaciones activas del ecosistema y estado de publicación real.",
     browsersTitle: "Navegadores",
     browsersDesc: "Puertas de navegación pública, privada y estudio incógnito interno.",
-    incognitoDemoTag: "DEMO · Interno",
+    incognitoDemoTag: "DEMO · Interno · Privado",
     incognitoDesc:
-      "Espacio privado de navegación y estudio en modo incógnito dentro de Sistemobile. Sin salir de la app.",
+      "Visor interno para abrir sitios públicos sin guardar historial en esta sesión. No ofrece anonimato total ni sustituye una VPN.",
     incognitoOpenBtn: "Incógnito SXwelft",
     studiosTitle: "Studios",
     studiosDesc: "Espacios de desarrollo, código y creación del ecosistema.",
@@ -735,21 +755,21 @@ export const WWBOOK_I18N = {
     settingsConfigTitle: "Configuración de plataforma",
     settingsConfigBtn: "Configuración",
     settingsPrivacyBtn: "Privacidad",
-    privacyTitle: "Privacidad y Seguridad · SXcnet",
+    privacyTitle: "Privacidad y Seguridad · Sistemobile Blue",
     privacyBody:
-      "Sistemobile SXcnet protege tu navegación con cifrado HTTPS, bloqueo de redes privadas internas en el explorador de servidores públicos y almacenamiento local privado para el historial de Musa (ga-meta@muse.ai · henrybojorquez24@gmail.com).",
+      "Sistemobile Blue distingue entre Modo Privado (no guarda historial, memoria ni sincronización) y Nube privada (memoria y pestañas guardadas localmente o en tu cuenta si activas sync). El visor interno/proxy ayuda a leer sitios públicos, pero no garantiza anonimato total.",
     privacyOpenSecurity: "Abrir panel de Seguridad",
     tabsSync: "Pestañas sincronizadas",
     functionsDiag: "Cuadro de Funciones y Diagnóstico",
   },
   en: {
-    brandSubtitle: "WWBookscaner AI Mode · Free models only, no payments",
-    openPlatform: "Launch App",
+    brandSubtitle: "Sistemobile Blue",
+    openPlatform: "Acceder INC",
     backHome: "← Back to home",
-    searchPlaceholder: "Filter ecosystem doors or type a web search / URL...",
+    searchPlaceholder: "Filter doors (Blue, studio, private, AI) or type URL / web search...",
     searchDuckDuckGo: "Search the web (DuckDuckGo)",
     searchGoogle: "Search on Google",
-    searchAiBtn: "AI Search",
+    searchAiBtn: "Search",
     askAiBtn: "Ask AI",
     askAiTitle: "AI Consultation (Free server-side Gemini)",
     askAiSubtitle: "No keys or payments · Real server responses",
@@ -759,7 +779,7 @@ export const WWBOOK_I18N = {
     askAiClose: "Close AI chat",
     askAiFallbackNote: "If you prefer, you can also consult at",
     askAiUnavailableError:
-      "The free server-side AI service did not respond right now. No simulated reply was generated; try again shortly or open Scaner muse AI.",
+      "AI did not respond right now. Your normal DuckDuckGo/Google or URL search still works.",
     askAiEmptyNotice: "Type a question below to consult Sistemobile's free AI service.",
     voiceLabel: "Voice search",
     lensLabel: "Open Google Lens",
@@ -777,9 +797,9 @@ export const WWBOOK_I18N = {
     nodesDesc: "Direct access to active ecosystem apps and real publication status.",
     browsersTitle: "Browsers",
     browsersDesc: "Public, private, and internal incognito browser studio doors.",
-    incognitoDemoTag: "DEMO · Internal",
+    incognitoDemoTag: "DEMO · Internal · Private",
     incognitoDesc:
-      "Private browsing and incognito studio workspace inside Sistemobile. Stay inside the app.",
+      "Internal viewer for public sites without saving history in this session. It does not guarantee total anonymity or replace a VPN.",
     incognitoOpenBtn: "Incógnito SXwelft",
     studiosTitle: "Studios",
     studiosDesc: "Ecosystem development, code, and creative workspaces.",

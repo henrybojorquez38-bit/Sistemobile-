@@ -15,6 +15,7 @@ import { ReadAloudBar } from "./ReadAloudBar";
 
 interface LensViewProps {
   defaultLanguage: string;
+  onClose?: () => void;
 }
 
 type LensMode = "identify" | "translate" | "creative";
@@ -34,7 +35,7 @@ const FILTER_PRESETS: PhotoFilterPreset[] = [
   { id: "mono", label: "Monocromo", cssFilter: "grayscale(1) contrast(1.2)" },
 ];
 
-export function LensView({ defaultLanguage }: LensViewProps) {
+export function LensView({ defaultLanguage, onClose }: LensViewProps) {
   const [selectedImage, setSelectedImage] = useState<string>(ASSETS.lensPlant);
   const [imageMime, setImageMime] = useState<string>("image/jpeg");
   const [mode, setMode] = useState<LensMode>("identify");
@@ -44,8 +45,9 @@ export function LensView({ defaultLanguage }: LensViewProps) {
   const [analysis, setAnalysis] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
-  // Camera state
+  // Camera state (always OFF by default; asks confirmation before browser prompt)
   const [cameraOpen, setCameraOpen] = useState(false);
+  const [cameraConsentOpen, setCameraConsentOpen] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -218,14 +220,21 @@ export function LensView({ defaultLanguage }: LensViewProps) {
               Cámara visual · Traducción en imagen · Estudio de transformación
             </p>
             <h1 className="text-2xl md:text-3xl font-bold text-slate-900 dark:text-white">
-              Google Lens en Sistemobile
+              Google Lens en Sistemobile Blue
             </h1>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              onClick={() => void (cameraOpen ? stopCamera() : openCamera())}
+              onClick={() => {
+                if (cameraOpen) {
+                  stopCamera();
+                } else {
+                  setCameraError(null);
+                  setCameraConsentOpen((prev) => !prev);
+                }
+              }}
               className="min-h-[44px] px-4 py-2 rounded-xl bg-blue-600 text-white text-xs font-semibold hover:bg-blue-700 transition-colors flex items-center gap-2 whitespace-nowrap shrink-0"
             >
               {cameraOpen ? <X className="w-4 h-4" /> : <Camera className="w-4 h-4" />}
@@ -237,11 +246,57 @@ export function LensView({ defaultLanguage }: LensViewProps) {
               Subir foto
               <input type="file" accept="image/*" onChange={handleFileUpload} className="hidden" />
             </label>
+
+            {onClose && (
+              <button
+                type="button"
+                onClick={() => {
+                  stopCamera();
+                  onClose();
+                }}
+                aria-label="Cerrar Google Lens"
+                className="min-h-[44px] px-4 py-2 rounded-xl border border-rose-300 dark:border-rose-500/40 bg-rose-50 dark:bg-rose-950/50 text-rose-700 dark:text-rose-200 text-xs font-semibold hover:bg-rose-100 dark:hover:bg-rose-900/60 transition-colors flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <X className="w-4 h-4" />
+                <span>Cerrar</span>
+              </button>
+            )}
           </div>
         </div>
 
+        {cameraConsentOpen && !cameraOpen && (
+          <div className="rounded-2xl border border-blue-500/40 bg-blue-50 dark:bg-slate-950 p-4 flex flex-wrap items-center justify-between gap-3 text-xs">
+            <p className="text-slate-700 dark:text-slate-200 leading-relaxed max-w-2xl">
+              <strong>¿Permitir acceso a la cámara?</strong> Se usará únicamente para capturar una foto ahora en Google Lens (identificar objetos o traducir texto). La cámara está apagada por defecto y puedes cerrarla en cualquier momento.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setCameraConsentOpen(false)}
+                className="min-h-[38px] px-3.5 rounded-xl border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 font-semibold hover:bg-slate-100 dark:hover:bg-slate-800"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setCameraConsentOpen(false);
+                  void openCamera();
+                }}
+                className="min-h-[38px] px-4 rounded-xl bg-blue-600 text-white font-semibold hover:bg-blue-700"
+              >
+                Permitir y abrir cámara
+              </button>
+            </div>
+          </div>
+        )}
         {cameraError && (
           <p className="text-xs text-amber-700 dark:text-amber-400">{cameraError}</p>
+        )}
+        {!cameraOpen && !cameraError && !cameraConsentOpen && (
+          <p className="text-[11px] text-slate-500 dark:text-slate-400">
+            Cámara apagada por defecto. Solo solicita permiso si tocas «Usar cámara» y confirmas para escanear o traducir texto.
+          </p>
         )}
 
         {/* Mode Segmented Tabs */}

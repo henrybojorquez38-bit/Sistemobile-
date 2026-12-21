@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { ChatMessage, OsTask } from "../types";
 import { ReadAloudBar } from "./ReadAloudBar";
+import { buildWebSearchUrl, formatShortAiError } from "../utils/urlSearch";
 
 interface AiModeViewProps {
   language: string;
@@ -51,6 +52,7 @@ export function AiModeView({
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastPrompt, setLastPrompt] = useState<string>("");
   const [newTaskInput, setNewTaskInput] = useState("");
 
   const sendMessage = async (textToSend: string) => {
@@ -69,6 +71,7 @@ export function AiModeView({
     setInput("");
     setLoading(true);
     setError(null);
+    setLastPrompt(trimmed);
 
     try {
       const apiMessages = nextHistory
@@ -84,8 +87,11 @@ export function AiModeView({
           mode: "assistant",
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Modo IA no pudo responder.");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const rawErr = typeof data?.error === "string" ? data.error : "";
+        throw new Error(formatShortAiError(rawErr, res.status, language === "Inglés" ? "en" : "es"));
+      }
 
       const modelMsg: ChatMessage = {
         id: `model-${Date.now()}`,
@@ -96,7 +102,13 @@ export function AiModeView({
       };
       setMessages((prev) => [...prev, modelMsg]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Error de conexión en Modo IA.");
+      setError(
+        formatShortAiError(
+          err instanceof Error ? err.message : "",
+          undefined,
+          language === "Inglés" ? "en" : "es"
+        )
+      );
     } finally {
       setLoading(false);
     }
@@ -218,8 +230,28 @@ export function AiModeView({
         </div>
 
         {error && (
-          <div className="rounded-xl border border-rose-200 dark:border-rose-900 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-800 dark:text-rose-200">
-            {error}
+          <div className="rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/40 p-3 text-xs text-amber-900 dark:text-amber-100 flex flex-wrap items-center justify-between gap-2">
+            <span>{error}</span>
+            {lastPrompt && (
+              <div className="flex items-center gap-2 shrink-0">
+                <a
+                  href={buildWebSearchUrl(lastPrompt, "duckduckgo")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg bg-slate-900 text-white font-semibold hover:bg-slate-800"
+                >
+                  DuckDuckGo
+                </a>
+                <a
+                  href={buildWebSearchUrl(lastPrompt, "google")}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-2.5 py-1.5 rounded-lg bg-blue-600 text-white font-semibold hover:bg-blue-700"
+                >
+                  Google
+                </a>
+              </div>
+            )}
           </div>
         )}
 

@@ -190,36 +190,35 @@ export function WelftIncognitoStudioView({ onBack, defaultLanguage = "Español" 
                 WELFT Terminal
               </span>
               <span className="px-2.5 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-emerald-400/40 text-emerald-300 text-[10px] font-mono">
-                Retrieval Augmented Generation · Sandbox Privado
+                Privado local · Sin anonimato total
               </span>
             </div>
             <h1 className="text-xl sm:text-2xl md:text-3xl font-black tracking-tight text-white drop-shadow-[0_0_20px_rgba(16,185,129,0.7)]">
               SkanerAI Incógnito WELFT Browser Studio
             </h1>
             <p className="text-xs md:text-sm text-emerald-100/90 max-w-2xl leading-relaxed">
-              Estudio de navegación web segura y exploración de servidores en modo incógnito. Sin rastreadores, sin
-              registro de historial y con entorno sandbox protegido para tus consultas en el ecosistema SXcaner.
+              Visor interno en modo privado: no guarda historial local en esta sesión. Aviso honesto: el marco interno y el visor proxy <strong>no garantizan anonimato total</strong> ni sustituyen una VPN frente a sitios externos o tu proveedor de internet.
             </p>
           </div>
         </div>
 
-        {/* Feature Pills */}
+        {/* Feature Items */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 p-3 bg-[#030a08] border-t border-emerald-500/20 text-[11px] text-emerald-200/80">
           <div className="flex items-center gap-2 px-2 py-1">
             <Shield className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Aislamiento de cookies</span>
+            <span>Sin historial local</span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1">
             <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Sin telemetría externa</span>
+            <span>No reemplaza VPN</span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1">
             <Terminal className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Marco sandbox seguro</span>
+            <span>Marco sandbox web</span>
           </div>
           <div className="flex items-center gap-2 px-2 py-1">
             <Sparkles className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-            <span>Proxy web de lectura</span>
+            <span>Proxy de lectura</span>
           </div>
         </div>
       </section>

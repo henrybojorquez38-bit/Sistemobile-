@@ -1,4 +1,5 @@
 import "dotenv/config";
+import crypto from "crypto";
 import express from "express";
 import fs from "fs";
 import http from "http";
@@ -105,16 +106,18 @@ function handleApiError(res: express.Response, error: unknown, fallbackMessage: 
   if (status === 429 || rawMessage.includes("RESOURCE_EXHAUSTED") || rawMessage.includes("429")) {
     console.warn("[Sistemobile API] Cuota temporal alcanzada (429 RESOURCE_EXHAUSTED).");
     res.status(429).json({
+      code: "RATE_LIMIT_429",
       error:
-        "Se alcanzó el límite temporal de solicitudes de la API gratuita (429). Espera unos segundos e inténtalo de nuevo, o selecciona una clave de API con facturación en Settings > Secrets para ampliar tu cuota.",
+        "La IA alcanzó el límite temporal (429). Intenta de nuevo en unos segundos; tu búsqueda normal sigue funcionando.",
     });
     return;
   }
 
   if (status === 403 || rawMessage.includes("PERMISSION_DENIED") || rawMessage.includes("API_KEY_INVALID")) {
-    console.warn("[Sistemobile API] Error de permisos o clave de API:", status);
+    console.warn("[Sistemobile API] Error de permisos en servicio IA:", status);
     res.status(status).json({
-      error: "Verifica o selecciona tu clave de API en el panel Settings > Secrets.",
+      code: "AI_UNAVAILABLE",
+      error: "La IA no está disponible en este momento. Tu búsqueda normal sigue funcionando.",
     });
     return;
   }
@@ -123,53 +126,384 @@ function handleApiError(res: express.Response, error: unknown, fallbackMessage: 
   res.status(status).json({ error: rawMessage || fallbackMessage });
 }
 
-// 1. Google Search & Google Go (40% data-saving lite digest)
+// 1. Google Search & Google Go (40% data-saving lite digest) & Deep AI Search (Google + Chrome + Wikipedia)
 app.post("/api/search", async (req, res) => {
   try {
-    const { query, goMode = false, language = "Español", searchTab = "all", region = "México" } = req.body ?? {};
+    const {
+      query,
+      goMode = false,
+      deepAiMode = false,
+      language = "Español",
+      searchTab = "all",
+      region = "México",
+    } = req.body ?? {};
     if (!query || typeof query !== "string" || !query.trim()) {
       res.status(400).json({ error: "Ingresa una consulta para buscar." });
       return;
     }
 
+    const cleanQuery = query.trim();
     const ai = getGeminiClient();
     const regionHint = region ? ` Prioriza relevancia para ${String(region).slice(0, 40)} cuando aplique.` : "";
-    const imageFocus =
-      searchTab === "images"
-        ? " El usuario seleccionó la pestaña IMÁGENES: describe qué referencias visuales, galerías oficiales, fotos verificadas y sitios con imágenes existen sobre la consulta, e incluye enlaces web reales donde visualizarlas."
-        : "";
-    const systemInstruction = goMode
-      ? `Eres el motor de búsqueda ligero Google Go dentro de Sistemobile. Responde exclusivamente en ${language}.${regionHint}${imageFocus} Redacta una respuesta ultra-concisa, directa y optimizada para conexiones lentas (máximo 120 palabras), con un resumen de 2 líneas y hasta 3 puntos clave concretos. Usa datos reales actualizados.`
-      : `Eres el motor de búsqueda Google en Sistemobile. Responde exclusivamente en ${language}.${regionHint}${imageFocus} Proporciona una respuesta clara, verificada y bien estructurada en párrafos breves y viñetas prácticas cuando ayude. Incluye datos clave y contexto relevante.`;
 
-    const response = await generateContentResilient(ai, {
-      model: "gemini-4-hydrogen",
-      contents: query.trim(),
-      config: {
-        systemInstruction,
-        tools: [{ googleSearch: {} }],
-      },
-    });
+    const tabFocusMap: Record<string, string> = {
+      all: "",
+      ai_assistant:
+        " El usuario activó MODO BUSCAR CON IA (Tu Asistente Virtual): actúa como asistente virtual cercano y resolutivo que explica paso a paso, anticipa dudas prácticas y sugiere acciones concretas.",
+      superagent:
+        " El usuario activó SUPERAGENTE: responde con un plan ejecutivo estructurado en pasos verificables, análisis estratégico, alternativas recomendadas y enlaces oficiales para ejecutar la tarea.",
+      private_search:
+        " El usuario activó BUSCADOR PRIVADO: entrega resultados directos, limpios y sin rastreo ni referencias a memoria previa.",
+      images:
+        " El usuario seleccionó la pestaña IMÁGENES: describe qué referencias visuales, galerías oficiales, fotos verificadas y sitios con imágenes existen sobre la consulta, e incluye enlaces web reales donde visualizarlas.",
+      videos:
+        " El usuario seleccionó la pestaña VIDEOS: prioriza videos completos, tutoriales, documentales, canales oficiales y transmisiones verificadas con enlaces reales.",
+      short_videos:
+        " El usuario seleccionó la pestaña VIDEOCLIPS: prioriza clips breves, Shorts, Reels y resúmenes visuales rápidos en tendencia con enlaces reales.",
+      location:
+        " El usuario seleccionó la pestaña UBICACIÓN: prioriza direcciones, mapas, horarios, lugares cercanos, coordenadas aproximadas y rutas verificadas.",
+      files:
+        " El usuario seleccionó la pestaña ARCHIVOS: prioriza documentos oficiales, PDFs, repositorios, datasets, plantillas descargables y fuentes abiertas verificadas.",
+      nodes:
+        " El usuario seleccionó la pestaña NODOS: prioriza nodos web, APIs públicas, servidores, documentación técnica, dominios y herramientas de ecosistema digital.",
+      finance:
+        " El usuario seleccionó la pestaña FINANZAS: prioriza cotizaciones recientes, divisas, índices bursátiles, métricas financieras, precios de mercado y reportes económicos verificados.",
+      commands:
+        " El usuario seleccionó la pestaña COMANDOS: prioriza atajos, comandos de terminal/navegador, sintaxis práctica y ejemplos copiables listos para usar.",
+      memes:
+        " El usuario seleccionó la pestaña MEMES: prioriza contexto cultural, origen de tendencias humorísticas, referencias virales recientes y comunidades verificadas.",
+      styles:
+        " El usuario seleccionó la pestaña ESTILOS DE FONDO: ofrece recomendaciones breves de diseño visual y paletas estéticas relacionadas con la consulta.",
+      web:
+        " El usuario seleccionó la pestaña WEB: prioriza sitios web oficiales, portales directos, herramientas en línea y dominios verificados con su enlace.",
+      books:
+        " El usuario seleccionó la pestaña LIBROS: prioriza libros, autores, ediciones, reseñas, ISBN, bibliotecas digitales y recursos de lectura verificados.",
+      news:
+        " El usuario seleccionó la pestaña NOTICIAS: prioriza titulares recientes, noticias verificadas con fecha actual y medios informativos confiables.",
+    };
+    const isPrivateQuery = Boolean(req.body?.incognitoMode) || String(searchTab) === "private_search";
+    const categoryFocus = tabFocusMap[String(searchTab)] || "";
+    const cloudMemoryContext = isPrivateQuery ? "" : getPrivateCloudMemoryContext(cleanQuery);
 
-    const text = response.text ?? "";
+    const wikiPromise = deepAiMode
+      ? (async (): Promise<{ title: string; extract: string; url: string } | null> => {
+          try {
+            const wikiLang = String(language).toLowerCase().includes("ingl") ? "en" : "es";
+            const searchRes = await fetch(
+              `https://${wikiLang}.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(cleanQuery)}&limit=1&namespace=0&format=json`,
+              { signal: AbortSignal.timeout(3500) }
+            );
+            if (!searchRes.ok) return null;
+            const opensearch = (await searchRes.json()) as [string, string[], string[], string[]];
+            const pageTitle = opensearch?.[1]?.[0];
+            const pageUrl = opensearch?.[3]?.[0];
+            if (!pageTitle || !pageUrl) return null;
+
+            const summaryRes = await fetch(
+              `https://${wikiLang}.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(pageTitle)}`,
+              { signal: AbortSignal.timeout(3500) }
+            );
+            if (!summaryRes.ok) return { title: `${pageTitle} · Wikipedia`, extract: "", url: pageUrl };
+            const summaryJson = (await summaryRes.json()) as { extract?: string };
+            return {
+              title: `${pageTitle} · Wikipedia`,
+              extract: String(summaryJson.extract || "").slice(0, 700),
+              url: pageUrl,
+            };
+          } catch {
+            return null;
+          }
+        })()
+      : Promise.resolve(null);
+
+    const systemInstruction = deepAiMode
+      ? `Eres un motor de conocimiento en tiempo real que sintetiza información verificada de Google, Chrome y Wikipedia en ${language}.${regionHint}${categoryFocus}${cloudMemoryContext} Entrega una respuesta amplia, precisa y muy detallada dividida en apartados claros (Resumen, Datos clave y Contexto ampliado). IMPORTANTE: NO muestres razonamiento interno, pasos de búsqueda, frases sobre cómo buscaste ni metaservicios de IA; muestra únicamente la información final directa al usuario.`
+      : goMode
+        ? `Eres el motor de búsqueda ligero Google Go dentro de Sistemobile. Responde exclusivamente en ${language}.${regionHint}${categoryFocus}${cloudMemoryContext} Redacta una respuesta ultra-concisa, directa y optimizada para conexiones lentas (máximo 120 palabras), con un resumen de 2 líneas y hasta 3 puntos clave concretos. Usa datos reales actualizados.`
+        : `Eres el motor de búsqueda Google en Sistemobile. Responde exclusivamente en ${language}.${regionHint}${categoryFocus}${cloudMemoryContext} Proporciona una respuesta clara, verificada y bien estructurada en párrafos breves y viñetas prácticas cuando ayude. Incluye datos clave y contexto relevante.`;
+
+    const [wikiData, response] = await Promise.all([
+      wikiPromise,
+      generateContentResilient(ai, {
+        model: "gemini-4-hydrogen",
+        contents: cleanQuery,
+        config: {
+          systemInstruction,
+          tools: [{ googleSearch: {} }],
+        },
+      }),
+    ]);
+
+    const rawText = response.text ?? "";
+    const text =
+      deepAiMode && wikiData?.extract && !rawText.toLowerCase().includes(wikiData.extract.slice(0, 40).toLowerCase())
+        ? `${rawText}\n\nReferencia enciclopédica (Wikipedia):\n${wikiData.extract}`
+        : rawText;
+
     const sources = extractGroundingSources(response);
+    if (wikiData?.url && !sources.some((s) => s.uri === wikiData.url)) {
+      sources.unshift({ title: wikiData.title, uri: wikiData.url });
+    }
+
+    if (!isPrivateQuery && text.trim()) {
+      learnInPrivateCloudBrain(cleanQuery, String(searchTab || "all"), text, sources);
+    }
+
     const rawBytes = Buffer.byteLength(text, "utf8");
     const estimatedFullKb = Math.max(42, Math.round((rawBytes * 2.4) / 100) + sources.length * 18);
-    const deliveredKb = goMode ? Math.max(12, Math.round(estimatedFullKb * 0.58)) : estimatedFullKb;
+    const deliveredKb = goMode && !deepAiMode ? Math.max(12, Math.round(estimatedFullKb * 0.58)) : estimatedFullKb;
 
     res.json({
       answer: text,
       sources,
-      goMode: Boolean(goMode),
+      goMode: Boolean(goMode && !deepAiMode),
+      deepAiMode: Boolean(deepAiMode),
+      searchTab: String(searchTab || "all"),
       language,
       metrics: {
         deliveredKb,
         baselineKb: estimatedFullKb,
-        savedPercent: goMode ? Math.round(((estimatedFullKb - deliveredKb) / estimatedFullKb) * 100) : 0,
+        savedPercent: goMode && !deepAiMode ? Math.round(((estimatedFullKb - deliveredKb) / estimatedFullKb) * 100) : 0,
       },
     });
   } catch (error) {
     handleApiError(res, error, "No se pudo completar la búsqueda en este momento.");
+  }
+});
+
+// 1a. Private Server-Side Cloud Soul & Memory Engine (never stored in /public)
+interface CloudBrainEntry {
+  id: string;
+  query: string;
+  tab: string;
+  summary: string;
+  sources: Array<{ title: string; uri: string }>;
+  hits: number;
+  updatedAtMs: number;
+}
+
+const PRIVATE_CLOUD_BRAIN_PATH = path.resolve(__dirname, ".private_cloud_brain.json");
+const MAX_CLOUD_BRAIN_ENTRIES = 250;
+
+function readPrivateCloudBrain(): CloudBrainEntry[] {
+  try {
+    if (!fs.existsSync(PRIVATE_CLOUD_BRAIN_PATH)) return [];
+    const raw = fs.readFileSync(PRIVATE_CLOUD_BRAIN_PATH, "utf8");
+    const parsed = JSON.parse(raw) as CloudBrainEntry[];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePrivateCloudBrain(entries: CloudBrainEntry[]): void {
+  try {
+    fs.writeFileSync(PRIVATE_CLOUD_BRAIN_PATH, JSON.stringify(entries.slice(0, MAX_CLOUD_BRAIN_ENTRIES)), "utf8");
+  } catch {
+    // Non-fatal on read-only filesystems
+  }
+}
+
+function sanitizeText(input: unknown, maxLen: number): string {
+  return String(input ?? "")
+    .replace(/[\u0000-\u0008\u000B-\u001F\u007F]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
+function learnInPrivateCloudBrain(
+  query: string,
+  tab: string,
+  answer: string,
+  sources: Array<{ title: string; uri: string }>
+): void {
+  const cleanQ = sanitizeText(query, 200);
+  const cleanSummary = sanitizeText(answer, 600);
+  if (!cleanQ || !cleanSummary) return;
+
+  const key = `${tab}::${cleanQ.toLowerCase()}`;
+  const current = readPrivateCloudBrain();
+  const existing = current.find((e) => e.id === key);
+  const safeSources = Array.isArray(sources)
+    ? sources
+        .filter((s) => typeof s?.uri === "string" && /^https?:\/\//i.test(s.uri))
+        .slice(0, 4)
+        .map((s) => ({ title: sanitizeText(s.title || s.uri, 100), uri: s.uri }))
+    : [];
+
+  const updated: CloudBrainEntry = {
+    id: key,
+    query: cleanQ,
+    tab: sanitizeText(tab, 32) || "all",
+    summary: cleanSummary,
+    sources: safeSources,
+    hits: (existing?.hits || 0) + 1,
+    updatedAtMs: Date.now(),
+  };
+
+  writePrivateCloudBrain([updated, ...current.filter((e) => e.id !== key)]);
+}
+
+function getPrivateCloudMemoryContext(query: string): string {
+  const tokens = query
+    .toLowerCase()
+    .split(/\s+/)
+    .filter((t) => t.length >= 3);
+  if (tokens.length === 0) return "";
+  const entries = readPrivateCloudBrain();
+  const matches = entries
+    .map((e) => {
+      const hay = `${e.query} ${e.summary}`.toLowerCase();
+      const score = tokens.reduce((acc, tok) => acc + (hay.includes(tok) ? 1 : 0), 0);
+      return { e, score };
+    })
+    .filter((m) => m.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 2);
+
+  if (matches.length === 0) return "";
+  return ` Contexto aprendido en memoria interna del servidor (úsalo solo si complementa datos verificados): ${matches
+    .map((m) => `${m.e.query}: ${m.e.summary.slice(0, 200)}`)
+    .join(" | ")}.`;
+}
+
+app.get("/api/telemetry/ping", (_req, res) => {
+  const mem = process.memoryUsage();
+  const entriesCount = readPrivateCloudBrain().length;
+  res.json({
+    ok: true,
+    status: "online",
+    timestampMs: Date.now(),
+    uptimeSec: Math.round(process.uptime()),
+    cloudBrainEntries: entriesCount,
+    serverRssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+    soulActive: true,
+  });
+});
+
+app.get("/api/cloud-brain/stats", (_req, res) => {
+  const entries = readPrivateCloudBrain();
+  const totalHits = entries.reduce((sum, e) => sum + (e.hits || 0), 0);
+  const mem = process.memoryUsage();
+  res.json({
+    entries: entries.length,
+    maxEntries: MAX_CLOUD_BRAIN_ENTRIES,
+    totalHits,
+    soulActive: true,
+    serverRssMb: Math.round((mem.rss / (1024 * 1024)) * 10) / 10,
+    privateProtected: true,
+  });
+});
+
+app.post("/api/cloud-brain/learn", (req, res) => {
+  const { query, tab = "all", summary, sources = [], isPrivate = false } = req.body ?? {};
+  if (isPrivate) {
+    res.json({ ok: true, learned: false, reason: "private_mode" });
+    return;
+  }
+  const cleanQ = sanitizeText(query, 200);
+  const cleanS = sanitizeText(summary, 600);
+  if (!cleanQ || !cleanS) {
+    res.status(400).json({ error: "Consulta y resumen requeridos." });
+    return;
+  }
+  learnInPrivateCloudBrain(cleanQ, String(tab), cleanS, Array.isArray(sources) ? sources : []);
+  res.json({ ok: true, learned: true, entries: readPrivateCloudBrain().length });
+});
+
+app.get("/api/cloud-brain/search", (req, res) => {
+  const q = sanitizeText(req.query.q, 160).toLowerCase();
+  const entries = readPrivateCloudBrain();
+  if (!q) {
+    res.json({ count: entries.length, matches: [] });
+    return;
+  }
+  const tokens = q.split(/\s+/).filter((t) => t.length >= 2);
+  const matches = entries
+    .map((e) => {
+      const hay = `${e.query} ${e.summary}`.toLowerCase();
+      const score = tokens.reduce((acc, tok) => acc + (hay.includes(tok) ? 1 : 0), 0);
+      return { e, score };
+    })
+    .filter((m) => m.score > 0)
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 5)
+    .map((m) => ({
+      query: m.e.query,
+      tab: m.e.tab,
+      summary: m.e.summary,
+      sources: m.e.sources,
+      hits: m.e.hits,
+    }));
+
+  res.json({ count: entries.length, matches });
+});
+
+// 1b. Autonomous AI System Evolution & Deep Cleanup Advisor
+app.post("/api/system/evolve", async (req, res) => {
+  try {
+    const {
+      language = "Español",
+      activeSection = "buscar",
+      incognitoActive = false,
+      goMode = false,
+      matrixBg = "classic",
+      cleanedItemsCount = 0,
+    } = req.body ?? {};
+
+    const ai = getGeminiClient();
+    const response = await generateContentResilient(ai, {
+      model: "gemini-4-hydrogen",
+      contents: `Genera un reporte breve y accionable en ${language} para la recarga profunda y evolución autónoma del navegador Sistemobile Blue INC (Skaner INC-cr). Estado: módulo=${activeSection}, incógnito=${Boolean(incognitoActive)}, ahorroGo=${Boolean(goMode)}, fondo=${matrixBg}, elementosLimpiados=${Number(cleanedItemsCount)}.`,
+      config: {
+        responseMimeType: "application/json",
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            summary: {
+              type: Type.STRING,
+              description: "Resumen breve del restablecimiento limpio y optimización de velocidad",
+            },
+            competitiveEdge: {
+              type: Type.STRING,
+              description: "Cómo supera en velocidad, ahorro de datos y privacidad frente a otros navegadores",
+            },
+            architectureIdeas: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: "3 ideas concretas de evolución automática de arquitectura y experiencia",
+            },
+            learningCuriosities: {
+              type: Type.ARRAY,
+              items: { type: Type.STRING },
+              description: "3 curiosidades técnicas o datos útiles de aprendizaje autónomo en tiempo real",
+            },
+          },
+          required: ["summary", "competitiveEdge", "architectureIdeas", "learningCuriosities"],
+        },
+      },
+    });
+
+    const parsed = JSON.parse(response.text ?? "{}") as {
+      summary?: string;
+      competitiveEdge?: string;
+      architectureIdeas?: string[];
+      learningCuriosities?: string[];
+    };
+
+    res.json({
+      summary:
+        parsed.summary ||
+        "Limpieza profunda completada. Caché temporal liberada y motores optimizados para máxima fluidez.",
+      competitiveEdge:
+        parsed.competitiveEdge ||
+        "Arquitectura ligera con conmutación automática entre Google Go, Modo IA y Skaner INC-cr.",
+      architectureIdeas: Array.isArray(parsed.architectureIdeas) ? parsed.architectureIdeas.slice(0, 3) : [],
+      learningCuriosities: Array.isArray(parsed.learningCuriosities) ? parsed.learningCuriosities.slice(0, 3) : [],
+      timestamp: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
+    });
+  } catch (error) {
+    handleApiError(res, error, "No se pudo ejecutar el asistente autónomo de evolución.");
   }
 });
 
@@ -853,13 +1187,17 @@ ${filesList}`,
   }
 });
 
-// 10. GitHub Repository Linking & File Push
+// 10. GitHub Repository Linking & File Push (server-side GITHUB_TOKEN only)
 app.post("/api/github/sync", async (req, res) => {
   try {
-    const { token, repoName, description = "", isPrivate = false, files = {} } = req.body ?? {};
+    const { repoName, description = "", isPrivate = false, files = {} } = req.body ?? {};
+    const serverToken = (process.env.GITHUB_TOKEN || "").trim();
 
-    if (!token || typeof token !== "string" || !token.trim()) {
-      res.status(400).json({ error: "Ingresa tu Personal Access Token (PAT) de GitHub." });
+    if (!serverToken) {
+      res.status(503).json({
+        error:
+          "GITHUB_TOKEN no está configurado en el servidor. Configúralo como variable de entorno segura; nunca pegues tokens PAT en la app.",
+      });
       return;
     }
 
@@ -880,9 +1218,9 @@ app.post("/api/github/sync", async (req, res) => {
     }
 
     const ghHeaders = {
-      Authorization: `Bearer ${token.trim()}`,
+      Authorization: `Bearer ${serverToken}`,
       Accept: "application/vnd.github+json",
-      "User-Agent": "sistemobile-studio",
+      "User-Agent": "sistemobile-blue-studio",
       "Content-Type": "application/json",
     };
 
@@ -890,7 +1228,7 @@ app.post("/api/github/sync", async (req, res) => {
     const userResp = await fetch("https://api.github.com/user", { headers: ghHeaders });
     if (!userResp.ok) {
       res.status(userResp.status === 401 ? 401 : 400).json({
-        error: "Token de GitHub inválido o sin permisos suficientes (requiere alcance 'repo').",
+        error: "La variable GITHUB_TOKEN del servidor no es válida o no tiene permisos suficientes.",
       });
       return;
     }
@@ -1665,6 +2003,289 @@ app.post("/api/muse/chat", async (req, res) => {
   }
 });
 
+// 16. Studio Minomus Subscription Access, Settings Password Confirmation & WWsmobile Welcome
+const STUDIO_SESSION_SECRET =
+  process.env.STUDIO_SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+
+type StudioProvider = "skaner" | "sistemobile" | "google";
+
+interface StudioMinomusAccountRecord {
+  accountKey: string;
+  provider: StudioProvider;
+  accountLabel: string;
+  maskedReference: string;
+  mpRefSalt: string;
+  mpRefHash: string;
+  passwordSalt?: string;
+  passwordHash?: string;
+  confirmedInSettings: boolean;
+  countryCode?: string;
+  maskedPhone?: string;
+  welcomeMessage?: string;
+  welcomePreparedAt?: string;
+}
+
+const studioMinomusAccounts = new Map<string, StudioMinomusAccountRecord>();
+const revokedStudioTokens = new Set<string>();
+
+function hashSecretScrypt(secret: string, salt: string): string {
+  return crypto.scryptSync(secret, salt, 64).toString("hex");
+}
+
+function verifySecretScrypt(secret: string, salt: string, storedHex: string): boolean {
+  try {
+    const derived = crypto.scryptSync(secret, salt, 64);
+    const storedBuf = Buffer.from(storedHex, "hex");
+    if (derived.length !== storedBuf.length) return false;
+    return crypto.timingSafeEqual(derived, storedBuf);
+  } catch {
+    return false;
+  }
+}
+
+function maskReferenceCode(raw: string): string {
+  const clean = raw.trim();
+  if (clean.length <= 4) return "••••";
+  return `${clean.slice(0, 4)}••••${clean.slice(-2)}`;
+}
+
+function maskPhoneDisplay(countryCode: string, digits: string): string {
+  const tail = digits.slice(-4);
+  return `${countryCode} ••••••${tail}`;
+}
+
+function issueStudioToken(accountKey: string, provider: StudioProvider): string {
+  const payload = Buffer.from(
+    JSON.stringify({
+      sub: accountKey,
+      provider,
+      iat: Date.now(),
+      exp: Date.now() + 1000 * 60 * 60 * 24,
+      jti: crypto.randomBytes(8).toString("hex"),
+    }),
+    "utf8"
+  ).toString("base64url");
+  const sig = crypto.createHmac("sha256", STUDIO_SESSION_SECRET).update(payload).digest("base64url");
+  return `${payload}.${sig}`;
+}
+
+function verifyStudioToken(token: string): { sub: string; provider: StudioProvider } | null {
+  if (!token || revokedStudioTokens.has(token)) return null;
+  const parts = token.split(".");
+  if (parts.length !== 2) return null;
+  const [payloadB64, sigB64] = parts;
+  const expectedSig = crypto.createHmac("sha256", STUDIO_SESSION_SECRET).update(payloadB64).digest("base64url");
+  const a = Buffer.from(sigB64);
+  const b = Buffer.from(expectedSig);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8")) as {
+      sub?: string;
+      provider?: StudioProvider;
+      exp?: number;
+    };
+    if (!decoded.sub || !decoded.provider || typeof decoded.exp !== "number" || Date.now() > decoded.exp) {
+      return null;
+    }
+    return { sub: decoded.sub, provider: decoded.provider };
+  } catch {
+    return null;
+  }
+}
+
+function normalizeProvider(raw: unknown): StudioProvider | null {
+  if (raw === "skaner" || raw === "sistemobile" || raw === "google") return raw;
+  return null;
+}
+
+app.post("/api/studio-minomus/login", (req, res) => {
+  const body = req.body ?? {};
+  const provider = normalizeProvider(body.provider);
+  const rawLabel = typeof body.accountLabel === "string" ? body.accountLabel.trim().slice(0, 160) : "";
+  const rawCredential = typeof body.mpReference === "string" ? body.mpReference.trim() : "";
+
+  if (!provider) {
+    res.status(400).json({ error: "Selecciona una cuenta válida: Skaner, Sistemobile o Google." });
+    return;
+  }
+  if (!rawCredential || rawCredential.length < 4 || rawCredential.length > 128) {
+    res.status(400).json({
+      error: "Ingresa la clave o número de referencia que te dio Mercado Pago (ejemplo: INC n.101010).",
+    });
+    return;
+  }
+
+  const defaultLabels: Record<StudioProvider, string> = {
+    skaner: "Cuenta Skaner (skaner-inc-com.cloud.run)",
+    sistemobile: "Cuenta Sistemobile",
+    google: "Cuenta de Google",
+  };
+  const accountLabel = rawLabel || defaultLabels[provider];
+  const accountKey = `${provider}:${accountLabel.toLowerCase()}`;
+
+  const existing = studioMinomusAccounts.get(accountKey);
+  if (existing) {
+    const matchesRef = verifySecretScrypt(rawCredential, existing.mpRefSalt, existing.mpRefHash);
+    const matchesConfirmedPwd =
+      Boolean(existing.passwordSalt && existing.passwordHash) &&
+      verifySecretScrypt(rawCredential, existing.passwordSalt!, existing.passwordHash!);
+
+    if (!matchesRef && !matchesConfirmedPwd) {
+      res.status(401).json({
+        error: "La clave de referencia de Mercado Pago o contraseña ingresada no coincide con esta cuenta.",
+      });
+      return;
+    }
+
+    const token = issueStudioToken(accountKey, provider);
+    res.json({
+      token,
+      provider: existing.provider,
+      accountLabel: existing.accountLabel,
+      maskedReference: existing.maskedReference,
+      confirmedInSettings: existing.confirmedInSettings,
+      maskedPhone: existing.maskedPhone,
+      countryCode: existing.countryCode,
+      wwsmobileUrl: "https://wwsmobile.ai.studio",
+      welcomeMessage: existing.welcomeMessage,
+      welcomePreparedAt: existing.welcomePreparedAt,
+    });
+    return;
+  }
+
+  const mpRefSalt = crypto.randomBytes(16).toString("hex");
+  const mpRefHash = hashSecretScrypt(rawCredential, mpRefSalt);
+  const record: StudioMinomusAccountRecord = {
+    accountKey,
+    provider,
+    accountLabel,
+    maskedReference: maskReferenceCode(rawCredential),
+    mpRefSalt,
+    mpRefHash,
+    confirmedInSettings: false,
+  };
+  studioMinomusAccounts.set(accountKey, record);
+
+  const token = issueStudioToken(accountKey, provider);
+  res.json({
+    token,
+    provider: record.provider,
+    accountLabel: record.accountLabel,
+    maskedReference: record.maskedReference,
+    confirmedInSettings: false,
+    wwsmobileUrl: "https://wwsmobile.ai.studio",
+  });
+});
+
+app.post("/api/studio-minomus/confirm-settings", (req, res) => {
+  const body = req.body ?? {};
+  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  const verifiedToken = bearerToken ? verifyStudioToken(bearerToken) : null;
+
+  const newPassword = typeof body.newPassword === "string" ? body.newPassword : "";
+  const confirmPassword = typeof body.confirmPassword === "string" ? body.confirmPassword : "";
+  const rawCountryCode = typeof body.countryCode === "string" ? body.countryCode.trim() : "";
+  const rawPhoneDigits = typeof body.phoneNumber === "string" ? body.phoneNumber.replace(/\D/g, "") : "";
+  const rawMpReference = typeof body.mpReference === "string" ? body.mpReference.trim() : "";
+
+  if (newPassword.length < 6 || newPassword.length > 128) {
+    res.status(400).json({ error: "La contraseña para Studio Minomus debe tener entre 6 y 128 caracteres." });
+    return;
+  }
+  if (newPassword !== confirmPassword) {
+    res.status(400).json({ error: "Las contraseñas ingresadas no coinciden. Confirma la misma contraseña." });
+    return;
+  }
+  if (!/^\+\d{1,4}(?:-\d{1,4})?$/.test(rawCountryCode)) {
+    res.status(400).json({ error: "Selecciona un código de área de país válido (ejemplo: +52)." });
+    return;
+  }
+  if (!/^\d{6,14}$/.test(rawPhoneDigits)) {
+    res.status(400).json({ error: "Ingresa un número telefónico válido (6 a 14 dígitos sin código de país)." });
+    return;
+  }
+
+  let record: StudioMinomusAccountRecord | undefined = verifiedToken
+    ? studioMinomusAccounts.get(verifiedToken.sub)
+    : undefined;
+
+  if (!record) {
+    const provider = normalizeProvider(body.provider);
+    const rawLabel = typeof body.accountLabel === "string" ? body.accountLabel.trim().slice(0, 160) : "";
+    if (!provider) {
+      res.status(401).json({ error: "Inicia sesión primero o selecciona tu cuenta e ingresa tu clave de Mercado Pago." });
+      return;
+    }
+    if (!rawMpReference || rawMpReference.length < 4 || rawMpReference.length > 128) {
+      res.status(400).json({
+        error: "Ingresa la clave o número de referencia que te dio Mercado Pago (ejemplo: INC n.101010).",
+      });
+      return;
+    }
+    const defaultLabels: Record<StudioProvider, string> = {
+      skaner: "Cuenta Skaner (skaner-inc-com.cloud.run)",
+      sistemobile: "Cuenta Sistemobile",
+      google: "Cuenta de Google",
+    };
+    const accountLabel = rawLabel || defaultLabels[provider];
+    const accountKey = `${provider}:${accountLabel.toLowerCase()}`;
+    const existing = studioMinomusAccounts.get(accountKey);
+    if (existing) {
+      const okRef = verifySecretScrypt(rawMpReference, existing.mpRefSalt, existing.mpRefHash);
+      if (!okRef) {
+        res.status(401).json({ error: "La clave de referencia de Mercado Pago no coincide con esta cuenta." });
+        return;
+      }
+      record = existing;
+    } else {
+      const mpRefSalt = crypto.randomBytes(16).toString("hex");
+      record = {
+        accountKey,
+        provider,
+        accountLabel,
+        maskedReference: maskReferenceCode(rawMpReference),
+        mpRefSalt,
+        mpRefHash: hashSecretScrypt(rawMpReference, mpRefSalt),
+        confirmedInSettings: false,
+      };
+      studioMinomusAccounts.set(accountKey, record);
+    }
+  }
+
+  const pwdSalt = crypto.randomBytes(16).toString("hex");
+  record.passwordSalt = pwdSalt;
+  record.passwordHash = hashSecretScrypt(newPassword, pwdSalt);
+  record.confirmedInSettings = true;
+  record.countryCode = rawCountryCode;
+  record.maskedPhone = maskPhoneDisplay(rawCountryCode, rawPhoneDigits);
+  record.welcomePreparedAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  record.welcomeMessage = `¡Bienvenido a Studio Minomus ★ (${record.accountLabel})! Tu acceso quedó sincronizado con Sistemobile (Ref. ${record.maskedReference}) y vinculado a tu chat WhatsApp Sistemobile (${record.maskedPhone}) en https://wwsmobile.ai.studio.`;
+
+  const freshToken = issueStudioToken(record.accountKey, record.provider);
+  res.json({
+    token: freshToken,
+    provider: record.provider,
+    accountLabel: record.accountLabel,
+    maskedReference: record.maskedReference,
+    confirmedInSettings: true,
+    maskedPhone: record.maskedPhone,
+    countryCode: record.countryCode,
+    wwsmobileUrl: "https://wwsmobile.ai.studio",
+    welcomeMessage: record.welcomeMessage,
+    welcomePreparedAt: record.welcomePreparedAt,
+  });
+});
+
+app.post("/api/studio-minomus/logout", (req, res) => {
+  const authHeader = typeof req.headers.authorization === "string" ? req.headers.authorization : "";
+  const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (bearerToken) {
+    revokedStudioTokens.add(bearerToken);
+  }
+  res.json({ ok: true });
+});
+
 async function startServer() {
   const httpServer = http.createServer(app);
 
@@ -1724,6 +2345,7 @@ export class ErrorOverlay extends HTMLElement {}
       },
       appType: "spa",
     });
+    app.use("/assets", express.static(path.resolve(__dirname, "public/assets")));
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(__dirname, "dist");
